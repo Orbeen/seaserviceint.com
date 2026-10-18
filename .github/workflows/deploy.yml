@@ -1,0 +1,69 @@
+name: Deploy to cPanel
+
+# Builds the Astro site and uploads dist/ to the cPanel server over SSH.
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   SSH_HOST  - server hostname (e.g. claret.herosite.pro)
+#   SSH_USER  - cPanel account username
+#   SSH_PORT  - SSH port (use 22 if unsure)
+#   SSH_KEY   - private key authorized for that account (deploy-only key)
+# Optional repository variable:
+#   DEPLOY_PATH - target folder, default /home/<user>/seaserviceint.com
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Back up current site on server
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        run: |
+          TARGET="${DEPLOY_PATH:-/home/$SSH_USER/seaserviceint.com}"
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" \
+            "mkdir -p ~/deploy_backups && tar -czf ~/deploy_backups/site_\$(date +%Y%m%d_%H%M%S).tar.gz -C '$TARGET' . && ls -1t ~/deploy_backups | tail -n +11 | sed 's|^|$HOME/deploy_backups/|' | xargs -r rm -f"
+
+      # No --delete: files on the server that are not in dist/ (.htaccess,
+      # rate-limit files, etc.) are never removed.
+      - name: Upload dist/
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        run: |
+          TARGET="${DEPLOY_PATH:-/home/$SSH_USER/seaserviceint.com}"
+          rsync -rltz --omit-dir-times \
+            -e "ssh -i ~/.ssh/id_deploy -p ${SSH_PORT:-22}" \
+            dist/ "$SSH_USER@$SSH_HOST:$TARGET/"
