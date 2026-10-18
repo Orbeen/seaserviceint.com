@@ -102,7 +102,7 @@ After the first deploy:
 
 1. Enable **Forms → form detection** in Netlify, then trigger a fresh deploy
    so the three forms register.
-2. Set up form notification emails to `office@seaservint.com`.
+2. Set up form notification emails to `operations@seaserviceint.com`.
 3. Check for trailing-slash redirect loops between Astro's
    `trailingSlash: 'never'` and Netlify's `pretty_urls`:
    ```bash

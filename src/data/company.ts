@@ -13,8 +13,8 @@ export const COMPANY = {
     'Maritime services for shipowners, charterers, managers and vessel operators, from Chittagong, Bangladesh.',
 
   // --- Verified from the live site -------------------------------------
-  email: 'office@seaservint.com',
-  emailAlt: 'seaservint@gmail.com',
+  email: 'operations@seaserviceint.com',
+  emailAlt: 'operations@seaserviceint.com',
   tel: '+880 1617 771507',
   telHref: '+8801617771507',
   fax: '+880 2333 324728',
