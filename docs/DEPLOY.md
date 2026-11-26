@@ -1,98 +1,60 @@
-# Deploying Seaserv Mailer to email.seaservint.com
+# Seaserv Mailer on email.seaservint.com
 
-The host is cPanel with LiteSpeed (139.180.187.142). SSH is closed, so the app is
-built on a computer and uploaded. Setup commands run once through a temporary cron job.
+## How the server is set up (done 27 Nov 2026)
+- SSH: `ssh indigo-seaservint` (host indigo.herosite.pro, port 22999, user seaservint; key in `~/.ssh/config`).
+- App: `/home/seaservint/seaservint-email`. PHP: `/opt/cpanel/ea-php83/root/usr/bin/php` (the shell's `php` is 7.4).
+- The subdomain's document root `/home/seaservint/email.seaservint.com` is a link to `seaservint-email/public`.
+  The old folder is kept as `email.seaservint.com.bak-20261127`.
+- PHP 8.3 for the subdomain is chosen by the cPanel handler block at the top of
+  `seaservint-email/public/.htaccess` (copied from cPanel's MultiPHP setting). It exists only on the
+  server, because it would break other hosts. **Keep it when updating.**
+- Database: MySQL `seaservint_mailer`, user `seaservint_mailer`; the password exists only in the server `.env` (mode 600).
+- `.env` holds APP_KEY. Never change it: the Gmail sign-in is encrypted with it.
+- Cron (crontab of seaservint):
+  `* * * * * cd /home/seaservint/seaservint-email && /opt/cpanel/ea-php83/root/usr/bin/php artisan schedule:run >> /dev/null 2>&1`
+- File modes: folders 755, files 644, `.env` 600. Group-writable folders make the web server answer 500.
 
-## 1. cPanel preparation
-1. **Domains → email.seaservint.com**: set the document root to `seaservint-email/public`
-   (the app folder sits next to `public_html`, not inside it).
-2. **MultiPHP Manager**: choose **PHP 8.3 or newer** for email.seaservint.com.
-   Needed extensions (usually on): openssl, pdo_mysql, mbstring, fileinfo, curl, ctype, tokenizer, xml.
-3. **MySQL Databases**: create a database and a user with all privileges on it.
-4. **Email Accounts**: confirm `office@seaservint.com` exists. Open Webmail once and note the
-   spam folder's name (usually `INBOX.spam` or `INBOX.Junk`) and the sent folder (`INBOX.Sent`).
-5. **SSL/TLS Status**: confirm AutoSSL covers email.seaservint.com (the current certificate ends 8 Jan 2027).
+## Things only the owner does
+1. **Login:** `ssh -t indigo-seaservint "cd seaservint-email && /opt/cpanel/ea-php83/root/usr/bin/php artisan user:create"`
+   (asks for the email and a password of at least 12 characters; nothing is shown).
+2. **Office mailbox:** add `OFFICE_PASSWORD=...` to `~/seaservint-email/.env`, then run the cache command below.
+3. **Gmail:** in Google Cloud (signed in as seaservint@gmail.com) enable the Gmail API, add the
+   scopes `gmail.send` and `gmail.readonly` on the consent screen, publish the app ("In production"),
+   and create an OAuth client of type Web application with redirect URI
+   `https://email.seaservint.com/gmail/callback`. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+   in `.env`, run the cache command, then press **Settings → Connect Gmail**.
+4. **Settings:** press Test Office and Test Gmail, write the three emails.
 
-## 2. Google Cloud (for seaservint@gmail.com)
-1. Sign in to https://console.cloud.google.com as seaservint@gmail.com and create a project.
-2. **APIs & Services → Library**: enable **Gmail API**.
-3. **OAuth consent screen**: type External, app name "Seaserv Mailer", support email seaservint@gmail.com.
-   Add scopes `gmail.send` and `gmail.readonly`.
-4. **Publish the app** ("In production"). In "Testing" Google ends the sign-in every 7 days.
-   Google shows an "unverified app" warning; as the owner you can continue past it.
-5. **Credentials → Create OAuth client ID**: type Web application, authorised redirect URI
-   `https://email.seaservint.com/gmail/callback`. Keep the client ID and secret for `.env`.
-
-## 3. Build on your computer
+Cache command (run after every `.env` change):
 ```
-composer install --no-dev --optimize-autoloader
-npm ci
-npm run build
-php artisan key:generate --show
+ssh indigo-seaservint "cd seaservint-email && /opt/cpanel/ea-php83/root/usr/bin/php artisan config:cache && /opt/cpanel/ea-php83/root/usr/bin/php artisan route:cache && /opt/cpanel/ea-php83/root/usr/bin/php artisan view:cache"
 ```
-Copy the key that the last command prints. Zip the folder **without** `.env`, `node_modules`,
-`tests`, `.git`, `.superpowers`, `.claude`, `storage/logs/*` and `database/database.sqlite`.
 
-## 4. Upload and configure
-1. **File Manager**: upload the zip next to `public_html`, extract it to `seaservint-email`.
-2. Copy `.env.example` to `.env` inside that folder and set:
+## Updating to a new version
+From the project folder on your computer (after `npm run build` and committing):
 ```
-APP_NAME="Seaserv Mailer"
-APP_ENV=production
-APP_DEBUG=false
-APP_KEY=<the key from step 3>
-APP_URL=https://email.seaservint.com
-LOG_LEVEL=warning
-DB_CONNECTION=mysql
-DB_HOST=localhost
-DB_PORT=3306
-DB_DATABASE=<database>
-DB_USERNAME=<database user>
-DB_PASSWORD=<database password>
-SESSION_DRIVER=database
-SESSION_SECURE_COOKIE=true
-CACHE_STORE=database
-QUEUE_CONNECTION=sync
-OFFICE_PASSWORD=<office@ mailbox password>
-OFFICE_IMAP_FOLDERS=INBOX,INBOX.spam
-GOOGLE_CLIENT_ID=<from Google Cloud>
-GOOGLE_CLIENT_SECRET=<from Google Cloud>
-ADMIN_EMAIL=<your login email>
-ADMIN_PASSWORD=<at least 12 characters>
+git archive --format=tar.gz -o app.tar.gz HEAD
+tar -czf build.tar.gz public/build
+scp app.tar.gz build.tar.gz indigo-seaservint:tmp/
+ssh indigo-seaservint 'set -e; cd ~/seaservint-email
+  cp public/.htaccess ~/tmp/htaccess.keep
+  tar -xzf ~/tmp/app.tar.gz && rm -rf public/build && tar -xzf ~/tmp/build.tar.gz
+  { sed -n "/^# php -- BEGIN cPanel/,/^# php -- END cPanel/p" ~/tmp/htaccess.keep; echo; cat public/.htaccess; } > ~/tmp/htaccess.new && mv ~/tmp/htaccess.new public/.htaccess
+  find . -path ./vendor -prune -o -type d -exec chmod 755 {} + ; find . -path ./vendor -prune -o -type f -exec chmod 644 {} + ; chmod 600 .env
+  P=/opt/cpanel/ea-php83/root/usr/bin/php
+  $P /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction
+  $P artisan migrate --force && $P artisan config:cache && $P artisan route:cache && $P artisan view:cache
+  rm ~/tmp/app.tar.gz ~/tmp/build.tar.gz'
 ```
-3. Make `storage` and `bootstrap/cache` writable (permissions 755 on folders, 644 on files is normal on cPanel).
-4. Never change `APP_KEY` later: the Gmail sign-in is encrypted with it (if it changes, press Connect Gmail again).
+Then check that `https://email.seaservint.com/login` loads and `/.env` gives 403 or 404.
 
-## 5. One-time setup through cron
-cPanel **Cron Jobs** → add, "Once per minute", with the PHP 8.3 path
-(`/opt/cpanel/ea-php83/root/usr/bin/php` on most cPanel servers; ask the host if unsure):
-```
-cd /home/<cpanel-user>/seaservint-email && /opt/cpanel/ea-php83/root/usr/bin/php artisan migrate --force && /opt/cpanel/ea-php83/root/usr/bin/php artisan user:create --no-interaction && /opt/cpanel/ea-php83/root/usr/bin/php artisan config:cache && /opt/cpanel/ea-php83/root/usr/bin/php artisan route:cache && /opt/cpanel/ea-php83/root/usr/bin/php artisan view:cache > /home/<cpanel-user>/setup.log 2>&1
-```
-After one minute, open `setup.log`, check it ends without errors, then **delete this cron job**
-and **remove `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`**. Run the cache commands again
-(same way) whenever `.env` changes.
+## Live test (your own addresses only)
+Set the days to 1 and 2. Add two of your addresses (one per mailbox). Check that email 1 arrives with
+an unsubscribe line, the follow-ups arrive in the same thread, a reply stops them and shows on Replies,
+an answer from Replies arrives in the thread, and the unsubscribe link works. Set the days back to 2 and 4.
 
-## 6. The permanent cron job
-```
-* * * * * cd /home/<cpanel-user>/seaservint-email && /opt/cpanel/ea-php83/root/usr/bin/php artisan schedule:run >> /dev/null 2>&1
-```
-This sends due emails every minute and checks both mailboxes for replies every 5 minutes.
-If the host only allows a cron every 5 minutes, emails still go but the 3-minute spacing becomes 5.
-
-## 7. Check it
-1. `https://email.seaservint.com/.env` and `/composer.json` must show 404 or 403.
-2. `http://email.seaservint.com` must redirect to https.
-3. Sign in. **Settings → Connect Gmail**, choose seaservint@gmail.com.
-4. **Settings → Test Office** and **Test Gmail** must both say "sending and reading both work".
-5. Write the three emails in Settings.
-6. Live test with your own addresses only: set the days to 1 and 2, add two of your addresses
-   (one per mailbox). Check: email 1 arrives with an unsubscribe line; the follow-ups arrive in the
-   same thread; replying stops the follow-ups and shows on Replies; answering from Replies arrives in
-   the same thread; the unsubscribe link works; an address like `nobody-xyz@seaservint.com` shows as
-   Bounced. Then set the days back to 2 and 4.
-7. Dashboard warns if a mailbox has not been read for 30 minutes: that means the cron job stopped.
-
-## Updating later
-Build again (step 3), upload the changed files (never overwrite `.env` or `storage`), then run
-`php artisan migrate --force` and the three cache commands once through cron (step 5).
+## If something breaks
+- 500 with nothing in `storage/logs/laravel.log`: PHP did not start. Check the handler block in
+  `public/.htaccess` and the file modes.
+- Dashboard says a mailbox was not checked for 30 minutes: the cron job is not running.
+- To take the site down: `rm ~/email.seaservint.com && mv ~/email.seaservint.com.bak-20261127 ~/email.seaservint.com`.

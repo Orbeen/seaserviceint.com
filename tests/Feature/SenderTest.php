@@ -277,6 +277,49 @@ class SenderTest extends TestCase
         $this->assertSame(LeadStatus::Active, $lead->fresh()->status);
     }
 
+    public function test_rejected_recipient_bounces_the_lead_without_pausing_the_mailbox(): void
+    {
+        $bad = $this->lead('gone@example.com');
+        $good = $this->lead('fine@example.com');
+        $this->office->sendError = new \App\Transport\MailRejected('550 5.1.1 User unknown');
+
+        $this->run_();
+
+        $m = $this->step($bad, 1);
+        $this->assertSame(MessageStatus::Failed, $m->status);
+        $this->assertStringContainsString('550', $m->error);
+        $this->assertSame(LeadStatus::Bounced, $bad->fresh()->status);
+        $this->assertNull($bad->mailbox->fresh()->paused_until);
+
+        $this->office->sendError = null;
+        $this->travel(3)->minutes();
+        $this->assertSame(1, $this->run_());
+        $this->assertSame('fine@example.com', $this->office->sent[0]->to);
+    }
+
+    public function test_long_rendered_subject_is_stored(): void
+    {
+        SequenceStep::where('position', 1)->update(['subject' => str_repeat('S', 200).' {{name}} {{company}}']);
+        $lead = app(CreateLead::class)->handle(['email' => 'long@example.com', 'name' => str_repeat('N', 100), 'company' => str_repeat('C', 150), 'send_choice' => 'office']);
+
+        $this->assertSame(1, $this->run_());
+        $this->assertSame(452, mb_strlen($this->step($lead, 1)->subject));
+        $this->assertSame('text', \Illuminate\Support\Facades\Schema::getColumnType('messages', 'subject'), 'MySQL would refuse 452 characters in a varchar(255)');
+    }
+
+    public function test_error_before_sending_marks_failed_and_other_mailbox_still_sends(): void
+    {
+        $broken = $this->lead('a@example.com');
+        $this->lead('b@example.com', 'gmail');
+        SequenceStep::where('position', 1)->delete();
+
+        $this->run_();
+
+        $this->assertSame(MessageStatus::Failed, $this->step($broken, 1)->status);
+        $this->assertNotEmpty($this->step($broken, 1)->error);
+        $this->assertCount(0, $this->office->sent);
+    }
+
     public function test_unknown_outcome_is_flagged_and_never_retried(): void
     {
         $lead = $this->lead();

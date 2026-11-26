@@ -16,9 +16,9 @@ use Illuminate\Support\Str;
  *
  * Matching, first hit wins: a Message-ID we sent in In-Reply-To/References
  * (so a colleague answering in the thread counts), then the mailbox's thread
- * id, then the bounced address, then the sender's address. The two address
- * matches need a mail this mailbox already sent to that lead. Anything else
- * is not ours and is not stored.
+ * id, then the bounced address, then the sender's address. The address
+ * matches need an email we already sent to that lead (for a bounce: from
+ * this mailbox). Anything else is not ours and is not stored.
  *
  * A real reply stops the sequence. An automatic reply (out of office, delay
  * notice) is kept for reading but changes nothing. A permanent bounce stops
@@ -51,13 +51,14 @@ class ReplyProcessor
                 'status' => MessageStatus::Received,
                 'received_at' => $mail->receivedAt,
                 'is_auto' => $mail->isAutoReply || $mail->isBounce,
-                'from_address' => $from,
+                // varchar(255) columns: one over-long header must not block every later sync on MySQL.
+                'from_address' => mb_substr($from, 0, 255),
                 'subject' => Str::limit($mail->subject, 250),
                 'body' => mb_substr($mail->body, 0, self::MAX_BODY),
-                'message_id' => $mail->messageId ? self::id($mail->messageId) : null,
-                'in_reply_to' => $mail->referencedIds ? self::id($mail->referencedIds[array_key_last($mail->referencedIds)]) : null,
-                'thread_id' => $mail->threadId,
-                'remote_id' => $mail->remoteId,
+                'message_id' => $mail->messageId ? mb_substr(self::id($mail->messageId), 0, 255) : null,
+                'in_reply_to' => $mail->referencedIds ? mb_substr(self::id($mail->referencedIds[array_key_last($mail->referencedIds)]), 0, 255) : null,
+                'thread_id' => $mail->threadId ? mb_substr($mail->threadId, 0, 255) : null,
+                'remote_id' => mb_substr($mail->remoteId, 0, 255),
             ]);
         } catch (UniqueConstraintViolationException) {
             return null;
@@ -86,20 +87,23 @@ class ReplyProcessor
             }
         }
 
-        $address = $mail->isBounce ? ($mail->bouncedAddress ? self::address($mail->bouncedAddress) : null) : $from;
+        if ($mail->isBounce) {
+            return $mail->bouncedAddress ? $this->emailedLead(self::address($mail->bouncedAddress), $mailbox) : null;
+        }
 
-        return $address === null ? null : $this->emailedLead($mailbox, $address);
+        // A lead may answer to either mailbox (office@ is on the website), so any mailbox's email counts.
+        return $this->emailedLead($from);
     }
 
     /**
-     * Address matches are easy to fake, so they only count for a lead this
-     * mailbox has already emailed: a forged bounce cannot stop a lead early.
+     * Address matches are easy to fake, so they only count for a lead we have
+     * already emailed; a bounce must come back to the mailbox that sent it.
      */
-    private function emailedLead(Mailbox $mailbox, string $address): ?Lead
+    private function emailedLead(string $address, ?Mailbox $sentFrom = null): ?Lead
     {
         return Lead::where('email', $address)
-            ->whereHas('messages', fn ($q) => $q->where('mailbox_id', $mailbox->id)
-                ->where('direction', 'out')->where('status', MessageStatus::Sent->value))
+            ->whereHas('messages', fn ($q) => $q->where('direction', 'out')->where('status', MessageStatus::Sent->value)
+                ->when($sentFrom, fn ($q) => $q->where('mailbox_id', $sentFrom->id)))
             ->first();
     }
 

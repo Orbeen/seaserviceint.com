@@ -30,7 +30,8 @@ class CreateLead
         $ownAddresses = Mailbox::pluck('address')->map(fn ($a) => mb_strtolower($a))->all();
 
         $valid = Validator::make($data, [
-            'email' => ['required', 'email:rfc', 'max:255', Rule::unique('leads', 'email'), Rule::notIn($ownAddresses)],
+            // "filter" too: the mail library refuses addresses PHP's filter refuses (john@gmailcom, user@localhost).
+            'email' => ['required', 'email:rfc,filter', 'max:255', Rule::unique('leads', 'email'), Rule::notIn($ownAddresses)],
             'name' => ['nullable', 'string', 'max:100', $oneLine],
             'company' => ['nullable', 'string', 'max:150', $oneLine],
             'send_choice' => ['required', Rule::in(['office', 'gmail', 'both'])],

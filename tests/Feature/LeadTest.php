@@ -140,6 +140,17 @@ class LeadTest extends TestCase
         $this->assertSame(1, Lead::count());
     }
 
+    public function test_addresses_the_mail_library_cannot_send_to_are_rejected(): void
+    {
+        $this->connectBoth();
+        $this->writeTemplates();
+
+        foreach (['john@gmailcom', 'user@localhost', '"a b"@example.com'] as $bad) {
+            $this->addLead(['email' => $bad])->assertSessionHasErrors('email');
+        }
+        $this->assertSame(0, Lead::count());
+    }
+
     public function test_our_own_mailbox_address_cannot_be_a_lead(): void
     {
         $this->connectBoth();

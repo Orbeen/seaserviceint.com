@@ -38,7 +38,7 @@ class GmailTransport implements MailTransport
         try {
             $raw = rtrim(strtr(base64_encode(MimeFactory::make($mailbox->address, $mail)->toString()), '+/', '-_'), '=');
         } catch (InvalidArgumentException|RfcComplianceException $e) {
-            throw new MailNotSent($e->getMessage());
+            throw new MailRejected($e->getMessage());
         }
         try {
             $token = $this->auth->accessToken($mailbox);
@@ -59,6 +59,9 @@ class GmailTransport implements MailTransport
         if ($response->clientError()) {
             if ($response->status() === 401) {
                 $this->auth->forgetAccessToken($mailbox);
+            }
+            if ($response->status() === 400 && preg_match('/invalid (to|recipient)|recipient address/i', (string) $response->json('error.message'))) {
+                throw new MailRejected('Gmail refused the address: '.GmailAuth::describe($response));
             }
             throw new MailNotSent('Gmail refused the email: '.GmailAuth::describe($response));
         }

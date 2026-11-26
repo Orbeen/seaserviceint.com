@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\SequenceStep;
 use App\Replies\Sync;
 use App\Transport\MailNotSent;
+use App\Transport\MailRejected;
 use App\Transport\OutgoingMail;
 use App\Transport\SentMail;
 use App\Transport\Transports;
@@ -46,11 +47,15 @@ class Sender
             if (! $mailbox->isConnected()) {
                 continue;
             }
-            $this->markStale($mailbox);
-            if ($mailbox->paused_until?->isFuture() || ! $this->hasRoom($mailbox)) {
-                continue;
+            try {
+                $this->markStale($mailbox);
+                if ($mailbox->paused_until?->isFuture() || ! $this->hasRoom($mailbox)) {
+                    continue;
+                }
+                $sent += $this->sendNext($mailbox) ? 1 : 0;
+            } catch (Throwable $e) {
+                report($e); // one mailbox's problem must not stop the other
             }
-            $sent += $this->sendNext($mailbox) ? 1 : 0;
         }
 
         return $sent;
@@ -170,18 +175,30 @@ class Sender
         if (! $this->claim($message)) {
             return false;
         }
-        $message->refresh();
-        $lead = $message->lead()->first();
-        if ($lead->status !== LeadStatus::Active) {
-            $message->update(['status' => MessageStatus::Cancelled]);
+        // Nothing has gone out yet: an error here is "failed", never "may have been sent".
+        try {
+            $message->refresh();
+            $lead = $message->lead()->first();
+            if ($lead->status !== LeadStatus::Active) {
+                $message->update(['status' => MessageStatus::Cancelled]);
+
+                return false;
+            }
+            $mail = $this->compose($message, $lead, $mailbox);
+        } catch (Throwable $e) {
+            report($e);
+            $message->update(['status' => MessageStatus::Failed, 'error' => 'Could not prepare the email: '.Str::limit($e->getMessage(), 400)]);
 
             return false;
         }
 
-        $mail = $this->compose($message, $lead, $mailbox);
-
         try {
             $result = Transports::for($mailbox)->send($mailbox, $mail);
+        } catch (MailRejected $e) {
+            $message->update(['status' => MessageStatus::Failed, 'error' => 'The address was refused: '.Str::limit($e->getMessage(), 400)]);
+            $lead->halt(LeadStatus::Bounced);
+
+            return false;
         } catch (MailNotSent $e) {
             $this->refused($message, $mailbox, $e);
 

@@ -50,7 +50,7 @@ class OfficeTransport implements MailTransport
         try {
             $email = MimeFactory::make($mailbox->address, $mail);
         } catch (InvalidArgumentException|RfcComplianceException $e) {
-            throw new MailNotSent($e->getMessage());
+            throw new MailRejected($e->getMessage());
         }
 
         $smtp = ($this->smtp)();
@@ -63,6 +63,10 @@ class OfficeTransport implements MailTransport
         try {
             $sent = $smtp->send($email);
         } catch (UnexpectedResponseException $e) {
+            // A 5xx answer to RCPT TO (Symfony expected 250/251/252) refuses the address itself.
+            if ($e->getCode() >= 500 && str_contains($e->getMessage(), '"250/251/252"')) {
+                throw new MailRejected($this->clean('The address was refused: '.$e->getMessage()));
+            }
             throw new MailNotSent($this->clean('The server refused the email: '.$e->getMessage()));
         } catch (Throwable $e) {
             throw new MailOutcomeUnknown($this->clean('The connection broke while sending: '.$e->getMessage()));

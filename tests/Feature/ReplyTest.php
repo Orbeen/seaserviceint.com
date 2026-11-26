@@ -105,6 +105,26 @@ class ReplyTest extends TestCase
         $this->assertSame($this->lead->id, $bySender?->lead_id);
     }
 
+    public function test_fresh_reply_to_the_other_mailbox_stops_the_lead(): void
+    {
+        $office = Mailbox::where('key', 'office')->sole();
+        $gmail = Mailbox::where('key', 'gmail')->sole();
+        $stored = app(ReplyProcessor::class)->process($gmail, $this->mail(['referencedIds' => [], 'subject' => 'Saw your email']));
+
+        $this->assertSame($this->lead->id, $stored?->lead_id);
+        $this->assertSame($gmail->id, $stored->mailbox_id);
+        $this->assertNotSame($office->id, $gmail->id);
+        $this->assertSame(LeadStatus::Replied, $this->lead->fresh()->status);
+    }
+
+    public function test_over_long_header_values_are_cut_to_fit(): void
+    {
+        $stored = $this->process($this->mail(['messageId' => '<'.str_repeat('x', 400).'@example.com>', 'subject' => str_repeat('S', 600)]));
+
+        $this->assertNotNull($stored);
+        $this->assertLessThanOrEqual(255, strlen($stored->message_id));
+    }
+
     public function test_message_ids_without_brackets_still_match(): void
     {
         $stored = $this->process($this->mail(['from' => 'boss@example.com', 'referencedIds' => [trim($this->first->message_id, '<>')]]));
@@ -171,7 +191,7 @@ class ReplyTest extends TestCase
         $this->assertNull(app(ReplyProcessor::class)->process($gmail, $this->mail([
             'from' => 'mailer-daemon@attacker.test', 'referencedIds' => [], 'isBounce' => true, 'bouncedAddress' => 'buyer@example.com',
         ])), 'a bounce in a mailbox that never emailed the lead is ignored');
-        $this->assertNull(app(ReplyProcessor::class)->process($gmail, $this->mail(['referencedIds' => []])));
+        $this->assertNull($this->process($this->mail(['from' => 'later@example.com', 'referencedIds' => []])), 'a lead we never emailed is not matched by sender');
 
         $this->assertSame(LeadStatus::Active, $notYet->fresh()->status);
         $this->assertSame(LeadStatus::Active, $this->lead->fresh()->status);

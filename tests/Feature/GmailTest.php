@@ -223,7 +223,8 @@ class GmailTest extends TestCase
     public function test_4xx_is_not_sent_and_5xx_or_timeout_is_unknown(): void
     {
         $cases = [
-            [Http::response(['error' => ['message' => 'Invalid To header']], 400), MailNotSent::class],
+            [Http::response(['error' => ['message' => 'Invalid To header']], 400), \App\Transport\MailRejected::class],
+            [Http::response(['error' => ['message' => 'Precondition check failed.']], 400), MailNotSent::class],
             [Http::response(['error' => ['message' => 'Rate limit exceeded']], 429), MailNotSent::class],
             [Http::response(['error' => ['message' => 'Backend Error']], 500), MailOutcomeUnknown::class],
             [fn () => throw new ConnectionException('cURL error 28: timed out'), MailOutcomeUnknown::class],

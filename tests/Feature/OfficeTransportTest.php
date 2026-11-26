@@ -6,6 +6,7 @@ use App\Models\Mailbox;
 use App\Transport\IncomingClassifier;
 use App\Transport\MailNotSent;
 use App\Transport\MailOutcomeUnknown;
+use App\Transport\MailRejected;
 use App\Transport\MimeFactory;
 use App\Transport\OfficeTransport;
 use App\Transport\OutgoingMail;
@@ -208,6 +209,24 @@ class OfficeTransportTest extends TestCase
                 $this->assertInstanceOf($expected, $e, $e->getMessage());
             }
         }
+    }
+
+    public function test_recipient_refusals_are_told_apart_from_other_refusals(): void
+    {
+        $rcpt = new UnexpectedResponseException('Expected response code "250/251/252" but got code "550", with message "550 5.1.1 No such user".', 550);
+        $data = new UnexpectedResponseException('Expected response code "250" but got code "550", with message "550 Spam detected".', 550);
+
+        foreach ([[$rcpt, MailRejected::class], [$data, MailNotSent::class]] as [$error, $expected]) {
+            try {
+                $this->sendWith($this->office(null, $error));
+                $this->fail("expected {$expected}");
+            } catch (MailNotSent $e) {
+                $this->assertSame($expected, $e::class);
+            }
+        }
+
+        $this->expectException(MailRejected::class);
+        $this->office()->send(Mailbox::where('key', 'office')->sole(), $this->outgoing(['to' => 'user@localhost']));
     }
 
     public function test_errors_never_show_the_password(): void
