@@ -1,0 +1,60 @@
+@extends('layouts.app')
+
+@section('title', 'Settings')
+
+@section('content')
+<h1 class="mb-4 text-xl font-semibold">Settings</h1>
+
+<form method="POST" action="{{ route('settings.update') }}" class="space-y-6">
+    @csrf
+    @method('PUT')
+
+    @if ($errors->any())
+        <ul class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+            @foreach ($errors->all() as $error) <li>{{ $error }}</li> @endforeach
+        </ul>
+    @endif
+
+    <section class="rounded-lg border border-slate-200 bg-white p-4">
+        <h2 class="mb-1 font-medium">The three emails</h2>
+        <p class="mb-4 text-sm text-slate-500">You can use <code>@{{name}}</code> and <code>@{{company}}</code>. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
+
+        @foreach ([1, 2, 3] as $n)
+            <fieldset class="mb-5">
+                <legend class="mb-2 text-sm font-semibold">Email {{ $n }}
+                    @if ($n === 1) (sent right away) @endif
+                </legend>
+                @if ($n === 1)
+                    <label for="subject_1" class="mb-1 block text-sm">Subject</label>
+                    <input id="subject_1" name="subject_1" value="{{ old('subject_1', $steps[1]->subject) }}" maxlength="200" required
+                           class="mb-2 w-full rounded border border-slate-300 px-3 py-2">
+                @else
+                    <label for="day_{{ $n }}" class="mb-1 block text-sm">Days after email 1</label>
+                    <input id="day_{{ $n }}" name="day_{{ $n }}" type="number" min="1" max="60" required
+                           value="{{ old('day_'.$n, $steps[$n]->day_offset) }}" class="mb-2 w-24 rounded border border-slate-300 px-3 py-2">
+                @endif
+                <label for="body_{{ $n }}" class="mb-1 block text-sm">Text</label>
+                <textarea id="body_{{ $n }}" name="body_{{ $n }}" rows="7" required maxlength="20000"
+                          class="w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm">{{ old('body_'.$n, $steps[$n]->body) }}</textarea>
+            </fieldset>
+        @endforeach
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-4">
+        <h2 class="mb-3 font-medium">Mailboxes</h2>
+        <div class="grid gap-4 sm:grid-cols-2">
+            @foreach ($mailboxes as $mb)
+                <div class="rounded border border-slate-200 p-3">
+                    <p class="font-medium">{{ $mb->label() }} <span class="text-sm font-normal text-slate-500">{{ $mb->address }}</span></p>
+                    <p class="mb-2 text-sm {{ $mb->isConnected() ? 'text-emerald-700' : 'text-amber-700' }}">{{ $mb->isConnected() ? 'Connected' : 'Not connected' }}</p>
+                    <label for="limit_{{ $mb->key }}" class="mb-1 block text-sm">Sequence emails per day</label>
+                    <input id="limit_{{ $mb->key }}" name="limit_{{ $mb->key }}" type="number" min="1" max="200" required
+                           value="{{ old('limit_'.$mb->key, $mb->daily_limit) }}" class="w-24 rounded border border-slate-300 px-3 py-2">
+                </div>
+            @endforeach
+        </div>
+    </section>
+
+    <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save settings</button>
+</form>
+@endsection

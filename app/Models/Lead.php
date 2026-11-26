@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\LeadStatus;
+use App\Enums\MessageStatus;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
+
+class Lead extends Model
+{
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return ['status' => LeadStatus::class];
+    }
+
+    public function mailbox(): BelongsTo
+    {
+        return $this->belongsTo(Mailbox::class);
+    }
+
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class);
+    }
+
+    /** End the sequence: set the status and cancel every email not yet sent. */
+    public function halt(LeadStatus $status): void
+    {
+        DB::transaction(function () use ($status) {
+            $this->update(['status' => $status]);
+            $this->messages()->where('status', MessageStatus::Scheduled)->update(['status' => MessageStatus::Cancelled]);
+        });
+    }
+}
