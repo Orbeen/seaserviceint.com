@@ -12,7 +12,7 @@ return [
         'smtp_port' => (int) env('OFFICE_SMTP_PORT', 465),
         'imap_host' => env('OFFICE_IMAP_HOST', 'mail.seaservint.com'),
         'imap_port' => (int) env('OFFICE_IMAP_PORT', 993),
-        'folders' => array_values(array_filter(array_map('trim', explode(',', (string) env('OFFICE_IMAP_FOLDERS', 'INBOX,INBOX.spam'))))),
+        'folders' => array_values(array_filter(array_map('trim', explode(',', (string) env('OFFICE_IMAP_FOLDERS', 'INBOX,INBOX.spam,INBOX.Junk'))))),
         'sent_folder' => env('OFFICE_IMAP_SENT_FOLDER', 'INBOX.Sent'),
     ],
 
