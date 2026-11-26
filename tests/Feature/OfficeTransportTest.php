@@ -112,6 +112,16 @@ class OfficeTransportTest extends TestCase
         $this->assertFalse($result['isBounce']);
     }
 
+    public function test_bounce_markers_from_an_ordinary_sender_are_a_normal_reply(): void
+    {
+        $c = new IncomingClassifier;
+        $tricky = "Content-Type: multipart/report; report-type=delivery-status\r\nFinal-Recipient: rfc822; buyer@example.com\r\nStatus: 5.1.1";
+
+        $this->assertFalse($c->classify('buyer@example.com', 'Re: Hello', [], $tricky)['isBounce']);
+        $this->assertFalse($c->classify('buyer@example.com', 'Re: Hello', ['x-failed-recipients' => 'buyer@example.com'], 'hi')['isBounce']);
+        $this->assertFalse($c->classify('buyer@example.com', 'Undelivered Mail Returned to Sender', [], 'joke')['isBounce']);
+    }
+
     public function test_classifier_ignores_status_lines_in_ordinary_replies(): void
     {
         $result = (new IncomingClassifier)->classify('buyer@example.com', 'Re: Hello', [], "Our order Status: 5.0.0 is fine\r\nFinal-Recipient: rfc822; x@y.z");

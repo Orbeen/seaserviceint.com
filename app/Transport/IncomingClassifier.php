@@ -8,6 +8,9 @@ use App\Replies\ReplyProcessor;
  * Decides whether an incoming mail is a real reply, an automatic reply (out of
  * office, delay notice) or a permanent bounce. Only a permanent bounce
  * (DSN status 5.x.x, or a mail-system failure notice) stops a lead as bounced.
+ * A mail counts as a delivery notice only when it comes from a mail daemon or
+ * its top-level Content-Type is a delivery-status report, so a person cannot
+ * turn their own reply into a "bounce" by its wording.
  *
  * @phpstan-type Result array{isAutoReply: bool, isBounce: bool, bouncedAddress: ?string}
  */
@@ -24,10 +27,10 @@ class IncomingClassifier
     {
         $h = array_change_key_case(array_map(fn ($v) => is_array($v) ? implode(' ', $v) : (string) $v, $headers));
         $local = strstr(ReplyProcessor::address($from), '@', true) ?: '';
-        $isReport = str_contains(strtolower($h['content-type'] ?? ''), 'report-type=delivery-status')
-            || str_contains(strtolower($body), 'report-type=delivery-status');
+        // Only the real top-level header counts: a person can type these words into a reply.
+        $isReport = str_contains(strtolower($h['content-type'] ?? ''), 'report-type=delivery-status');
 
-        if (in_array($local, self::DAEMONS, true) || $isReport || filled($h['x-failed-recipients'] ?? null)) {
+        if (in_array($local, self::DAEMONS, true) || $isReport) {
             if (preg_match('/^Status:\s*([245])\.\d{1,3}\.\d{1,3}/mi', $body, $m)) {
                 $permanent = $m[1] === '5';
             } else {
