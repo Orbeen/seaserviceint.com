@@ -1,8 +1,21 @@
 <?php
 
 use App\Models\User;
+use App\Sequence\Sender;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Validator;
+
+/*
+ * Cron runs `php artisan schedule:run` every minute. Schedule::call (not
+ * Schedule::command) keeps everything in one PHP process: shared hosting
+ * often blocks proc_open.
+ */
+Schedule::call(fn () => app(Sender::class)->run())->name('mail:send')->everyMinute()->withoutOverlapping(10);
+
+Artisan::command('mail:send', function (Sender $sender) {
+    $this->info($sender->run().' email(s) sent.');
+})->purpose('Send due sequence emails now');
 
 /*
  * Create a login, or set a new password for an existing one.

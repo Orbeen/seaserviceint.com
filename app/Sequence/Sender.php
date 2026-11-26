@@ -1,0 +1,252 @@
+<?php
+
+namespace App\Sequence;
+
+use App\Enums\LeadStatus;
+use App\Enums\MessageStatus;
+use App\Models\Lead;
+use App\Models\Mailbox;
+use App\Models\Message;
+use App\Models\SequenceStep;
+use App\Replies\Sync;
+use App\Transport\MailNotSent;
+use App\Transport\OutgoingMail;
+use App\Transport\SentMail;
+use App\Transport\Transports;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Sends due sequence emails, at most one per mailbox per run (cron: every minute).
+ *
+ * Never twice: a row is claimed with one conditional update (scheduled → sending)
+ * before anything goes out. When the result is unclear (connection lost, a crash,
+ * a row left in `sending`), the row becomes `unknown` and waits for a person.
+ *
+ * A follow-up goes only after its previous step was sent and after a fresh check
+ * for replies; if that check fails, only first emails go this run. The next
+ * step's time is set when a step goes out, so a late email moves the rest.
+ */
+class Sender
+{
+    private const STALE_MINUTES = 10;
+
+    private const COUNTED = ['sending', 'sent', 'unknown'];
+
+    public function __construct(private Renderer $renderer, private Sync $sync) {}
+
+    /** @return int emails sent */
+    public function run(): int
+    {
+        $sent = 0;
+        foreach (Mailbox::orderBy('key')->get() as $mailbox) {
+            if (! $mailbox->isConnected()) {
+                continue;
+            }
+            $this->markStale($mailbox);
+            if ($mailbox->paused_until?->isFuture() || ! $this->hasRoom($mailbox)) {
+                continue;
+            }
+            $sent += $this->sendNext($mailbox) ? 1 : 0;
+        }
+
+        return $sent;
+    }
+
+    /** The oldest due sequence email of this mailbox whose lead is active and whose previous step was sent. */
+    public function nextDue(Mailbox $mailbox, bool $firstOnly = false): ?Message
+    {
+        return Message::query()
+            ->where('mailbox_id', $mailbox->id)
+            ->where('direction', 'out')
+            ->whereNotNull('step')
+            ->where('status', MessageStatus::Scheduled->value)
+            ->where('due_at', '<=', now())
+            ->whereHas('lead', fn ($q) => $q->where('status', LeadStatus::Active->value))
+            ->when($firstOnly, fn ($q) => $q->where('step', 1))
+            ->where(fn ($q) => $q->where('step', 1)->orWhereExists(fn ($e) => $e->selectRaw('1')
+                ->from('messages as prev')
+                ->whereColumn('prev.lead_id', 'messages.lead_id')
+                ->whereRaw('prev.step = messages.step - 1')
+                ->where('prev.status', MessageStatus::Sent->value)))
+            ->orderBy('due_at')
+            ->orderBy('id')
+            ->first();
+    }
+
+    /** Atomically take a scheduled row. False when another run already took it. */
+    public function claim(Message $message): bool
+    {
+        return Message::whereKey($message->id)
+            ->where('status', MessageStatus::Scheduled->value)
+            ->update([
+                'status' => MessageStatus::Sending->value,
+                'claimed_at' => now(),
+                'attempts' => DB::raw('attempts + 1'),
+                'updated_at' => now(),
+            ]) === 1;
+    }
+
+    /** After a step is sent: time the next step, or finish the lead after the last one. */
+    public function afterSent(Message $message): void
+    {
+        $next = Message::where('lead_id', $message->lead_id)->where('step', $message->step + 1)->first();
+        if ($next === null) {
+            Lead::whereKey($message->lead_id)->where('status', LeadStatus::Active->value)
+                ->update(['status' => LeadStatus::Finished->value, 'updated_at' => now()]);
+
+            return;
+        }
+        if ($next->status !== MessageStatus::Scheduled) {
+            return;
+        }
+
+        $offsets = SequenceStep::pluck('day_offset', 'position');
+        $firstSentAt = Message::where('lead_id', $message->lead_id)->where('step', 1)->value('sent_at');
+        $fromFirst = Carbon::parse($firstSentAt ?? $message->sent_at)->addDays($offsets[$next->step]);
+        $fromThis = $message->sent_at->copy()->addDays($offsets[$next->step] - $offsets[$message->step]);
+
+        $next->update(['due_at' => $fromFirst->max($fromThis)]);
+    }
+
+    private function sendNext(Mailbox $mailbox): bool
+    {
+        $message = $this->nextDue($mailbox);
+        if ($message === null) {
+            return false;
+        }
+
+        if ($message->step > 1) {
+            try {
+                $this->sync->run($mailbox);
+                $message = $this->nextDue($mailbox);
+            } catch (Throwable $e) {
+                $mailbox->update(['last_error' => 'Could not check for replies: '.Str::limit($e->getMessage(), 400)]);
+                $message = $this->nextDue($mailbox, firstOnly: true);
+            }
+            if ($message === null) {
+                return false;
+            }
+        }
+
+        if (! $this->claim($message)) {
+            return false;
+        }
+        $message->refresh();
+        $lead = $message->lead()->first();
+        if ($lead->status !== LeadStatus::Active) {
+            $message->update(['status' => MessageStatus::Cancelled]);
+
+            return false;
+        }
+
+        $mail = $this->compose($message, $lead, $mailbox);
+
+        try {
+            $result = Transports::for($mailbox)->send($mailbox, $mail);
+        } catch (MailNotSent $e) {
+            $this->refused($message, $mailbox, $e);
+
+            return false;
+        } catch (Throwable $e) {
+            report($e);
+            $message->update([
+                'status' => MessageStatus::Unknown,
+                'error' => 'It may or may not have been sent: '.Str::limit($e->getMessage(), 400),
+            ]);
+
+            return false;
+        }
+
+        $this->recordSent($message, $result);
+
+        return true;
+    }
+
+    private function compose(Message $message, Lead $lead, Mailbox $mailbox): OutgoingMail
+    {
+        $earlier = Message::where('lead_id', $lead->id)
+            ->whereNotNull('step')
+            ->where('step', '<', $message->step)
+            ->where('status', MessageStatus::Sent->value)
+            ->orderBy('step')
+            ->get();
+        $first = $earlier->first();
+
+        $content = $this->renderer->render(SequenceStep::where('position', $message->step)->sole(), $lead, $first?->subject);
+
+        $mail = new OutgoingMail(
+            to: $lead->email,
+            subject: $content['subject'],
+            body: $content['body'],
+            messageId: '<'.Str::uuid()->toString().'@seaservint.com>',
+            inReplyTo: $earlier->last()?->message_id,
+            references: $earlier->pluck('message_id')->filter()->values()->all(),
+            threadId: $first?->thread_id,
+            unsubscribeUrl: route('unsubscribe', $lead->unsubscribe_token),
+        );
+
+        $message->update([
+            'subject' => $mail->subject,
+            'body' => $mail->body,
+            'message_id' => $mail->messageId,
+            'in_reply_to' => $mail->inReplyTo,
+            'thread_id' => $mail->threadId,
+            'from_address' => $mailbox->address,
+        ]);
+
+        return $mail;
+    }
+
+    private function recordSent(Message $message, SentMail $result): void
+    {
+        $message->update([
+            'status' => MessageStatus::Sent,
+            'sent_at' => now(),
+            'message_id' => $result->messageId,
+            'remote_id' => $result->remoteId,
+            'thread_id' => $result->threadId ?? $message->thread_id,
+            'error' => null,
+        ]);
+        $this->afterSent($message);
+    }
+
+    private function refused(Message $message, Mailbox $mailbox, MailNotSent $e): void
+    {
+        $pause = (int) config('mailboxes.pause_minutes');
+        $error = 'Refused by the mail server: '.Str::limit($e->getMessage(), 400);
+        $giveUp = $message->attempts >= (int) config('mailboxes.max_attempts');
+
+        $message->update($giveUp
+            ? ['status' => MessageStatus::Failed, 'error' => $error]
+            : ['status' => MessageStatus::Scheduled, 'due_at' => now()->addMinutes($pause), 'error' => $error]);
+        $mailbox->update(['paused_until' => now()->addMinutes($pause), 'last_error' => $error]);
+    }
+
+    private function markStale(Mailbox $mailbox): void
+    {
+        Message::where('mailbox_id', $mailbox->id)
+            ->where('status', MessageStatus::Sending->value)
+            ->where('claimed_at', '<', now()->subMinutes(self::STALE_MINUTES))
+            ->update([
+                'status' => MessageStatus::Unknown->value,
+                'error' => 'No answer from the mail server within 10 minutes. It may have been sent.',
+                'updated_at' => now(),
+            ]);
+    }
+
+    /** Daily limit (midnight, Bangladesh time) and minimum gap between sequence emails. */
+    private function hasRoom(Mailbox $mailbox): bool
+    {
+        $rows = fn () => Message::where('mailbox_id', $mailbox->id)->whereNotNull('step');
+
+        if ($rows()->whereIn('status', self::COUNTED)->where('claimed_at', '>=', today())->count() >= $mailbox->daily_limit) {
+            return false;
+        }
+        $last = $rows()->max('claimed_at');
+
+        return $last === null || Carbon::parse($last)->lte(now()->subMinutes((int) config('mailboxes.spacing_minutes')));
+    }
+}
