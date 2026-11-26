@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GmailConnectController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\UnsubscribeController;
@@ -24,4 +25,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
+
+    Route::get('/gmail/connect', [GmailConnectController::class, 'connect'])->name('gmail.connect');
+    Route::get('/gmail/callback', [GmailConnectController::class, 'callback'])->name('gmail.callback');
 });

@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Transport;
+
+use App\Models\Mailbox;
+use App\Models\Message;
+use App\Replies\ReplyProcessor;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use RuntimeException;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
+use Throwable;
+
+/**
+ * seaservint@gmail.com through the Gmail REST API (no SDK).
+ *
+ * Send outcome: a 4xx answer means Gmail did not take the mail (MailNotSent);
+ * a 5xx answer or no answer may still have sent it (MailOutcomeUnknown).
+ * Gmail can replace our Message-ID, so the real one is read back; if that
+ * read fails the mail still counts as sent.
+ *
+ * Reading: the cursor is the epoch second the last read started. Each read
+ * lists mail after cursor - 1 hour, Spam and Trash included, without our own
+ * sent mail; ids already stored are not fetched again.
+ */
+class GmailTransport implements MailTransport
+{
+    private const OVERLAP_SECONDS = 3600;
+
+    private const MAX_LIST = 1000;
+
+    public function __construct(private GmailAuth $auth) {}
+
+    public function send(Mailbox $mailbox, OutgoingMail $mail): SentMail
+    {
+        try {
+            $raw = rtrim(strtr(base64_encode(MimeFactory::make($mailbox->address, $mail)->toString()), '+/', '-_'), '=');
+        } catch (InvalidArgumentException|RfcComplianceException $e) {
+            throw new MailNotSent($e->getMessage());
+        }
+        try {
+            $token = $this->auth->accessToken($mailbox);
+        } catch (Throwable $e) {
+            throw new MailNotSent(Str::limit($e->getMessage(), 400));
+        }
+
+        $payload = ['raw' => $raw];
+        if (filled($mail->threadId)) {
+            $payload['threadId'] = $mail->threadId;
+        }
+
+        try {
+            $response = Http::withToken($token)->timeout(40)->post(GmailAuth::API.'/messages/send', $payload);
+        } catch (Throwable $e) {
+            throw new MailOutcomeUnknown('No answer from Gmail: '.Str::limit($e->getMessage(), 300));
+        }
+        if ($response->clientError()) {
+            if ($response->status() === 401) {
+                $this->auth->forgetAccessToken($mailbox);
+            }
+            throw new MailNotSent('Gmail refused the email: '.GmailAuth::describe($response));
+        }
+        $id = $response->json('id');
+        if (! $response->successful() || ! is_string($id)) {
+            throw new MailOutcomeUnknown('Gmail answered '.GmailAuth::describe($response).'; the email may have been sent.');
+        }
+
+        return new SentMail($this->realMessageId($token, $id) ?? $mail->messageId, $id, $response->json('threadId'));
+    }
+
+    public function fetch(Mailbox $mailbox): FetchResult
+    {
+        try {
+            $token = $this->auth->accessToken($mailbox);
+            $startedAt = now()->timestamp;
+            $after = (int) ($mailbox->sync_cursor ?: now()->subDay()->timestamp) - self::OVERLAP_SECONDS;
+
+            $ids = [];
+            $page = null;
+            do {
+                $list = $this->get($token, '/messages', array_filter([
+                    'q' => "after:{$after} -in:sent -in:drafts -in:chats",
+                    'includeSpamTrash' => 'true',
+                    'maxResults' => 100,
+                    'pageToken' => $page,
+                ]));
+                foreach ($list['messages'] ?? [] as $item) {
+                    $ids[] = (string) $item['id'];
+                }
+                $page = $list['nextPageToken'] ?? null;
+            } while ($page && count($ids) < self::MAX_LIST);
+
+            $known = Message::where('mailbox_id', $mailbox->id)->whereIn('remote_id', $ids)->pluck('remote_id')->all();
+            $mails = [];
+            foreach (array_diff(array_unique($ids), $known) as $id) {
+                $mails[] = $this->toIncoming($this->get($token, '/messages/'.rawurlencode($id), ['format' => 'full']));
+            }
+        } catch (Throwable $e) {
+            throw new RuntimeException('Gmail: '.Str::limit($e->getMessage(), 400));
+        }
+
+        return new FetchResult($mails, (string) $startedAt);
+    }
+
+    public function test(Mailbox $mailbox): void
+    {
+        $profile = $this->get($this->auth->accessToken($mailbox), '/profile');
+        if (mb_strtolower((string) ($profile['emailAddress'] ?? '')) !== mb_strtolower($mailbox->address)) {
+            throw new RuntimeException('Connected to a different Gmail account. Connect Gmail again.');
+        }
+    }
+
+    private function realMessageId(string $token, string $id): ?string
+    {
+        try {
+            $response = Http::withToken($token)->timeout(20)
+                ->get(GmailAuth::API.'/messages/'.rawurlencode($id), ['format' => 'metadata', 'metadataHeaders' => 'Message-ID']);
+            foreach ($response->successful() ? ($response->json('payload.headers') ?? []) : [] as $header) {
+                if (strcasecmp($header['name'] ?? '', 'Message-ID') === 0 && filled($header['value'] ?? null)) {
+                    return ReplyProcessor::id($header['value']);
+                }
+            }
+        } catch (Throwable) {
+        }
+
+        return null;
+    }
+
+    private function get(string $token, string $path, array $query = []): array
+    {
+        $response = Http::withToken($token)->timeout(30)->get(GmailAuth::API.$path, $query);
+        if ($response->failed()) {
+            throw new RuntimeException(GmailAuth::describe($response));
+        }
+
+        return (array) $response->json();
+    }
+
+    private function toIncoming(array $message): IncomingMail
+    {
+        $headers = [];
+        foreach ($message['payload']['headers'] ?? [] as $header) {
+            $headers[strtolower($header['name'] ?? '')] ??= (string) ($header['value'] ?? '');
+        }
+
+        $parts = ['plain' => [], 'html' => [], 'other' => []];
+        $this->walk($message['payload'] ?? [], $parts);
+        $body = $parts['plain'] !== [] ? implode("\n", $parts['plain']) : MailText::fromHtml(implode("\n", $parts['html']));
+
+        $from = ReplyProcessor::address($headers['from'] ?? '');
+        $subject = $headers['subject'] ?? '';
+        $kind = (new IncomingClassifier)->classify($from, $subject, $headers, implode("\n", array_merge(...array_values($parts))));
+
+        $ids = preg_split('/\s+/', trim(($headers['in-reply-to'] ?? '').' '.($headers['references'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
+
+        return new IncomingMail(
+            remoteId: (string) $message['id'],
+            messageId: filled($headers['message-id'] ?? null) ? ReplyProcessor::id($headers['message-id']) : null,
+            threadId: $message['threadId'] ?? null,
+            from: $from,
+            subject: $subject,
+            body: $body,
+            referencedIds: array_values(array_unique(array_map(ReplyProcessor::id(...), $ids))),
+            receivedAt: isset($message['internalDate'])
+                ? CarbonImmutable::createFromTimestampMs((int) $message['internalDate'])->setTimezone(config('app.timezone'))
+                : CarbonImmutable::now(),
+            isAutoReply: $kind['isAutoReply'],
+            isBounce: $kind['isBounce'],
+            bouncedAddress: $kind['bouncedAddress'],
+        );
+    }
+
+    /** Collect the text parts of a Gmail payload tree; attachments are skipped. */
+    private function walk(array $part, array &$out): void
+    {
+        $data = $part['body']['data'] ?? null;
+        if (is_string($data) && blank($part['filename'] ?? null)) {
+            $text = (string) base64_decode(strtr($data, '-_', '+/'));
+            $charset = $this->charset($part);
+            if ($charset !== null && $charset !== 'utf-8' && $charset !== 'us-ascii') {
+                try {
+                    $text = mb_convert_encoding($text, 'UTF-8', $charset);
+                } catch (Throwable) {
+                }
+            }
+            $type = strtolower($part['mimeType'] ?? '');
+            $out[$type === 'text/plain' ? 'plain' : ($type === 'text/html' ? 'html' : 'other')][] = $text;
+        }
+        foreach ($part['parts'] ?? [] as $child) {
+            $this->walk($child, $out);
+        }
+    }
+
+    private function charset(array $part): ?string
+    {
+        foreach ($part['headers'] ?? [] as $header) {
+            if (strcasecmp($header['name'] ?? '', 'Content-Type') === 0 && preg_match('/charset="?([\w.-]+)/i', $header['value'] ?? '', $m)) {
+                return strtolower($m[1]);
+            }
+        }
+
+        return null;
+    }
+}

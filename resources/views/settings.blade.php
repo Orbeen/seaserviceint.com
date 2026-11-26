@@ -47,6 +47,17 @@
                 <div class="rounded border border-slate-200 p-3">
                     <p class="font-medium">{{ $mb->label() }} <span class="text-sm font-normal text-slate-500">{{ $mb->address }}</span></p>
                     <p class="mb-2 text-sm {{ $mb->isConnected() ? 'text-emerald-700' : 'text-amber-700' }}">{{ $mb->isConnected() ? 'Connected' : 'Not connected' }}</p>
+                    @if ($mb->last_error)
+                        <p class="mb-2 text-sm text-red-700">{{ $mb->last_error }}</p>
+                    @endif
+                    @if ($mb->key === 'gmail')
+                        <p class="mb-2 text-sm">
+                            <a href="{{ route('gmail.connect') }}" class="font-medium text-sky-700 underline">{{ $mb->isConnected() ? 'Connect Gmail again' : 'Connect Gmail' }}</a>
+                        </p>
+                        <p class="mb-2 text-xs text-slate-500">Google redirect address: <code>{{ route('gmail.callback') }}</code></p>
+                    @else
+                        <p class="mb-2 text-xs text-slate-500">Password is set in the server's .env file (OFFICE_PASSWORD).</p>
+                    @endif
                     <label for="limit_{{ $mb->key }}" class="mb-1 block text-sm">Sequence emails per day</label>
                     <input id="limit_{{ $mb->key }}" name="limit_{{ $mb->key }}" type="number" min="1" max="200" required
                            value="{{ old('limit_'.$mb->key, $mb->daily_limit) }}" class="w-24 rounded border border-slate-300 px-3 py-2">
