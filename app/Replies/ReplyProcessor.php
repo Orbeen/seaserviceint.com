@@ -16,8 +16,9 @@ use Illuminate\Support\Str;
  *
  * Matching, first hit wins: a Message-ID we sent in In-Reply-To/References
  * (so a colleague answering in the thread counts), then the mailbox's thread
- * id, then the bounced address, then the sender's address. Anything else is
- * not ours and is not stored.
+ * id, then the bounced address, then the sender's address. The two address
+ * matches need a mail this mailbox already sent to that lead. Anything else
+ * is not ours and is not stored.
  *
  * A real reply stops the sequence. An automatic reply (out of office, delay
  * notice) is kept for reading but changes nothing. A permanent bounce stops
@@ -85,11 +86,21 @@ class ReplyProcessor
             }
         }
 
-        if ($mail->isBounce) {
-            return $mail->bouncedAddress ? Lead::where('email', self::address($mail->bouncedAddress))->first() : null;
-        }
+        $address = $mail->isBounce ? ($mail->bouncedAddress ? self::address($mail->bouncedAddress) : null) : $from;
 
-        return Lead::where('email', $from)->first();
+        return $address === null ? null : $this->emailedLead($mailbox, $address);
+    }
+
+    /**
+     * Address matches are easy to fake, so they only count for a lead this
+     * mailbox has already emailed: a forged bounce cannot stop a lead early.
+     */
+    private function emailedLead(Mailbox $mailbox, string $address): ?Lead
+    {
+        return Lead::where('email', $address)
+            ->whereHas('messages', fn ($q) => $q->where('mailbox_id', $mailbox->id)
+                ->where('direction', 'out')->where('status', MessageStatus::Sent->value))
+            ->first();
     }
 
     private function applyRules(Lead $lead, IncomingMail $mail): void

@@ -160,6 +160,23 @@ class ReplyTest extends TestCase
         $this->assertSame(LeadStatus::Bounced, $this->lead->fresh()->status);
     }
 
+    public function test_address_fallbacks_only_match_leads_this_mailbox_has_emailed(): void
+    {
+        $notYet = app(CreateLead::class)->handle(['email' => 'later@example.com', 'send_choice' => 'office']);
+        $gmail = Mailbox::where('key', 'gmail')->sole();
+
+        $this->assertNull($this->process($this->mail([
+            'from' => 'mailer-daemon@attacker.test', 'referencedIds' => [], 'isBounce' => true, 'bouncedAddress' => 'later@example.com',
+        ])), 'a bounce for an address we never emailed is ignored');
+        $this->assertNull(app(ReplyProcessor::class)->process($gmail, $this->mail([
+            'from' => 'mailer-daemon@attacker.test', 'referencedIds' => [], 'isBounce' => true, 'bouncedAddress' => 'buyer@example.com',
+        ])), 'a bounce in a mailbox that never emailed the lead is ignored');
+        $this->assertNull(app(ReplyProcessor::class)->process($gmail, $this->mail(['referencedIds' => []])));
+
+        $this->assertSame(LeadStatus::Active, $notYet->fresh()->status);
+        $this->assertSame(LeadStatus::Active, $this->lead->fresh()->status);
+    }
+
     public function test_delay_notice_does_not_bounce(): void
     {
         $this->process($this->mail(['from' => 'mailer-daemon@seaservint.com', 'isAutoReply' => true, 'subject' => 'Delivery delayed']));
