@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Replies\Sync;
 use App\Sequence\Sender;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -12,6 +13,13 @@ use Illuminate\Support\Facades\Validator;
  * often blocks proc_open.
  */
 Schedule::call(fn () => app(Sender::class)->run())->name('mail:send')->everyMinute()->withoutOverlapping(10);
+
+Schedule::call(fn () => app(Sync::class)->runAll())->name('mail:sync')->everyFiveMinutes()->withoutOverlapping(10);
+
+Artisan::command('mail:sync', function (Sync $sync) {
+    $sync->runAll();
+    $this->info('Mailboxes checked.');
+})->purpose('Read new replies and bounces now');
 
 Artisan::command('mail:send', function (Sender $sender) {
     $this->info($sender->run().' email(s) sent.');
