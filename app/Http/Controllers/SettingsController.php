@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
+use App\Transport\Transports;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Throwable;
 
 /**
  * The three templates, the day gaps and the daily limits. A changed gap applies
@@ -48,5 +51,20 @@ class SettingsController extends Controller
         });
 
         return redirect()->route('settings.edit')->with('status', 'Settings saved.');
+    }
+
+    /** Sign in to the mailbox without sending anything. */
+    public function testMailbox(Mailbox $mailbox): RedirectResponse
+    {
+        if (! $mailbox->isConnected()) {
+            return redirect()->route('settings.edit')->with('error', "{$mailbox->label()} is not connected.");
+        }
+        try {
+            Transports::for($mailbox)->test($mailbox);
+        } catch (Throwable $e) {
+            return redirect()->route('settings.edit')->with('error', "{$mailbox->label()} test failed: ".Str::limit($e->getMessage(), 400));
+        }
+
+        return redirect()->route('settings.edit')->with('status', "{$mailbox->label()}: sending and reading both work.");
     }
 }

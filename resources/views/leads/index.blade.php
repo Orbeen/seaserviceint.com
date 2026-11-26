@@ -46,23 +46,52 @@
     </form>
 </section>
 
+<nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
+    <a href="{{ route('leads.index') }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>
+    @foreach (\App\Enums\LeadStatus::cases() as $case)
+        <a href="{{ route('leads.index', ['status' => $case->value]) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => $status === $case, 'bg-white border border-slate-200' => $status !== $case])>{{ $case->label() }}</a>
+    @endforeach
+</nav>
+
 <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
     <table class="w-full text-left text-sm">
         <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-            <tr><th class="px-3 py-2">Email</th><th class="px-3 py-2">Name</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Added</th></tr>
+            <tr><th class="px-3 py-2">Email</th><th class="px-3 py-2">Name</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Emails</th><th class="px-3 py-2">Added</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
         @forelse ($leads as $lead)
-            <tr class="border-b border-slate-100">
+            @php($next = $lead->messages->first(fn ($m) => $m->status->value === 'scheduled'))
+            @php($problems = $lead->messages->filter(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true)))
+            <tr class="border-b border-slate-100 align-top">
                 <td class="px-3 py-2">{{ $lead->email }}</td>
                 <td class="px-3 py-2">{{ $lead->name }}</td>
                 <td class="px-3 py-2">{{ $lead->company }}</td>
                 <td class="px-3 py-2">{{ $lead->mailbox->label() }}</td>
                 <td class="px-3 py-2">{{ $lead->status->label() }}</td>
+                <td class="px-3 py-2">
+                    {{ $lead->messages->where('status.value', 'sent')->count() }} of 3 sent
+                    @if ($next && $lead->status->value === 'active')
+                        <span class="block text-xs text-slate-500">Next: email {{ $next->step }}, {{ $next->due_at->format('j M, H:i') }}</span>
+                    @endif
+                    @foreach ($problems as $m)
+                        <span class="mt-1 block text-xs {{ $m->status->value === 'unknown' ? 'text-amber-700' : 'text-red-700' }}">
+                            Email {{ $m->step }} {{ $m->status->value === 'unknown' ? 'may have been sent' : 'not sent' }}: {{ $m->error }}
+                        </span>
+                        <span class="mt-1 block">@include('partials.problem-actions', ['m' => $m])</span>
+                    @endforeach
+                </td>
                 <td class="px-3 py-2 whitespace-nowrap">{{ $lead->created_at->format('j M Y, H:i') }}</td>
+                <td class="px-3 py-2">
+                    @if ($lead->status->value === 'active')
+                        <form method="POST" action="{{ route('leads.stop', $lead) }}" onsubmit="return confirm(@js('Stop all further emails to '.$lead->email.'?'))">
+                            @csrf
+                            <button class="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100">Stop</button>
+                        </form>
+                    @endif
+                </td>
             </tr>
         @empty
-            <tr><td colspan="6" class="px-3 py-6 text-center text-slate-500">No leads yet.</td></tr>
+            <tr><td colspan="8" class="px-3 py-6 text-center text-slate-500">No leads here.</td></tr>
         @endforelse
         </tbody>
     </table>

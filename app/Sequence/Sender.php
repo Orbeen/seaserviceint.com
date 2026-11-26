@@ -16,6 +16,7 @@ use App\Transport\Transports;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -87,6 +88,41 @@ class Sender
                 'attempts' => DB::raw('attempts + 1'),
                 'updated_at' => now(),
             ]) === 1;
+    }
+
+    /**
+     * Put a failed or unclear sequence email back in the queue (the Retry button).
+     *
+     * @throws InvalidArgumentException with a message for the screen
+     */
+    public function retry(Message $message): void
+    {
+        $this->assertProblem($message);
+        if ($message->lead->status !== LeadStatus::Active) {
+            throw new InvalidArgumentException('This lead is no longer active, so nothing more is sent.');
+        }
+
+        $message->update(['status' => MessageStatus::Scheduled, 'due_at' => now(), 'attempts' => 0, 'error' => null]);
+    }
+
+    /**
+     * The person checked the Sent folder and the email did go out (the Mark as sent button).
+     *
+     * @throws InvalidArgumentException with a message for the screen
+     */
+    public function markSent(Message $message): void
+    {
+        $this->assertProblem($message);
+
+        $message->update(['status' => MessageStatus::Sent, 'sent_at' => $message->claimed_at ?? now(), 'error' => null]);
+        $this->afterSent($message);
+    }
+
+    private function assertProblem(Message $message): void
+    {
+        if ($message->step === null || ! in_array($message->status, [MessageStatus::Failed, MessageStatus::Unknown], true)) {
+            throw new InvalidArgumentException('Only a failed or unclear sequence email can be changed.');
+        }
     }
 
     /** After a step is sent: time the next step, or finish the lead after the last one. */

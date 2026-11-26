@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GmailConnectController;
 use App\Http\Controllers\LeadController;
+use App\Http\Controllers\MessageController;
 use App\Http\Controllers\ReplyController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\UnsubscribeController;
@@ -14,8 +15,11 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 });
 
-// Public: the link at the bottom of every sequence email (controller added with the unsubscribe page).
-Route::get('/unsubscribe/{token}', [UnsubscribeController::class, 'show'])->name('unsubscribe');
+// Public: the link at the bottom of every sequence email. CSRF-exempt (bootstrap/app.php) for one-click unsubscribe.
+Route::middleware('throttle:10,1')->group(function () {
+    Route::get('/unsubscribe/{token}', [UnsubscribeController::class, 'show'])->name('unsubscribe');
+    Route::post('/unsubscribe/{token}', [UnsubscribeController::class, 'store']);
+});
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
@@ -23,6 +27,10 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
+    Route::post('/leads/{lead}/stop', [LeadController::class, 'stop'])->name('leads.stop');
+
+    Route::post('/messages/{message}/retry', [MessageController::class, 'retry'])->name('messages.retry');
+    Route::post('/messages/{message}/mark-sent', [MessageController::class, 'markSent'])->name('messages.markSent');
 
     Route::get('/replies', [ReplyController::class, 'index'])->name('replies.index');
     Route::get('/replies/{lead}', [ReplyController::class, 'show'])->name('replies.show');
@@ -30,6 +38,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
+    Route::post('/settings/mailboxes/{mailbox}/test', [SettingsController::class, 'testMailbox'])->name('settings.test');
 
     Route::get('/gmail/connect', [GmailConnectController::class, 'connect'])->name('gmail.connect');
     Route::get('/gmail/callback', [GmailConnectController::class, 'callback'])->name('gmail.callback');

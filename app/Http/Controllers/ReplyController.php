@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\MessageStatus;
 use App\Models\Lead;
+use App\Models\Message;
 use App\Replies\ManualReply;
 use App\Transport\MailNotSent;
 use App\Transport\MailOutcomeUnknown;
@@ -26,7 +27,7 @@ class ReplyController extends Controller
             ->orderByDesc('latest_reply_at')
             ->paginate(50);
 
-        $latest = \App\Models\Message::whereIn('lead_id', $leads->pluck('id'))->where('direction', 'in')->where('is_auto', false)
+        $latest = Message::whereIn('lead_id', $leads->pluck('id'))->where('direction', 'in')->where('is_auto', false)
             ->orderBy('received_at')->orderBy('id')->get()->keyBy('lead_id');
 
         return view('replies.index', ['leads' => $leads, 'latest' => $latest]);

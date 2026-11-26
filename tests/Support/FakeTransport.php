@@ -57,5 +57,12 @@ class FakeTransport implements MailTransport
         return new FetchResult($mails, 'cursor-'.$this->fetchCount);
     }
 
-    public function test(Mailbox $mailbox): void {}
+    public ?Throwable $testError = null;
+
+    public function test(Mailbox $mailbox): void
+    {
+        if ($this->testError) {
+            throw $this->testError;
+        }
+    }
 }
