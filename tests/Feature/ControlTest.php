@@ -224,7 +224,7 @@ class ControlTest extends TestCase
         $lead = $this->lead();
         $this->step($lead, 1)->update(['status' => MessageStatus::Unknown, 'error' => 'connection reset']);
 
-        $this->get('/leads')->assertOk()->assertSee('connection reset')
+        $this->get('/leads')->assertOk()->assertSee('connection reset')->assertDontSee('Next: email 2')
             ->assertSee('/messages/'.$this->step($lead, 1)->id.'/retry', false)
             ->assertSee('/messages/'.$this->step($lead, 1)->id.'/mark-sent', false);
     }

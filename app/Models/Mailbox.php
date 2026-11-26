@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\EncryptedOrNull;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -18,7 +19,7 @@ class Mailbox extends Model
     protected function casts(): array
     {
         return [
-            'secret' => 'encrypted',
+            'secret' => EncryptedOrNull::class,
             'daily_limit' => 'integer',
             'paused_until' => 'datetime',
             'last_synced_at' => 'datetime',

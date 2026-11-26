@@ -58,6 +58,15 @@ class GmailTest extends TestCase
         return ['https://oauth2.googleapis.com/token' => Http::response(['access_token' => 'access-1', 'expires_in' => 3599])];
     }
 
+    public function test_unreadable_token_counts_as_not_connected(): void
+    {
+        DB::table('mailboxes')->where('key', 'gmail')->update(['secret' => 'not-encrypted-or-old-app-key']);
+
+        $this->assertNull($this->gmail()->secret);
+        $this->assertFalse($this->gmail()->isConnected());
+        $this->actingAs(User::factory()->create())->get('/')->assertOk()->assertSee('Gmail is not connected');
+    }
+
     public function test_connect_asks_for_offline_send_and_read(): void
     {
         $this->actingAs(User::factory()->create());

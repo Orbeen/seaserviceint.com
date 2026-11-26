@@ -37,7 +37,7 @@
                 </ul>
             @endif
             <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Add lead and start emails</button>
-            <span class="ml-3 text-sm text-slate-500">
+            <span class="mt-2 block text-sm text-slate-500 sm:mt-0 sm:ml-3 sm:inline">
                 @foreach ($mailboxes as $mb)
                     {{ $mb->label() }}: {{ $mb->isConnected() ? 'connected' : 'not connected' }}@if (! $loop->last) · @endif
                 @endforeach
@@ -60,7 +60,9 @@
         </thead>
         <tbody>
         @forelse ($leads as $lead)
-            @php($next = $lead->messages->first(fn ($m) => $m->status->value === 'scheduled'))
+            {{-- The next email only waits on time once the one before it was sent. --}}
+            @php($next = $lead->messages->first(fn ($m) => $m->status->value === 'scheduled'
+                && ($m->step === 1 || $lead->messages->firstWhere('step', $m->step - 1)?->status->value === 'sent')))
             @php($problems = $lead->messages->filter(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true)))
             <tr class="border-b border-slate-100 align-top">
                 <td class="px-3 py-2">{{ $lead->email }}</td>
