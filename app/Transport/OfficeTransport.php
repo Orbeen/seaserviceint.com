@@ -20,8 +20,9 @@ use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
 /**
- * office@seaservint.com: sends over SMTP (465), reads INBOX and the spam
- * folder over IMAP (993). Settings in config/mailboxes.php, password in .env.
+ * The domain mailboxes (office@, agency@): send over SMTP (465), read INBOX and
+ * the spam folders over IMAP (993). Settings per key in config/mailboxes.php,
+ * passwords in .env. The test closures receive the mailbox key.
  *
  * Send outcome: a failure to connect or sign in, or a 4xx/5xx answer, means
  * the server did not take the mail (MailNotSent). Anything else after the
@@ -41,8 +42,8 @@ class OfficeTransport implements MailTransport
 
     public function __construct(?Closure $smtp = null, ?Closure $imap = null)
     {
-        $this->smtp = $smtp ?? fn (): SmtpTransport => $this->makeSmtp();
-        $this->imap = $imap ?? fn (): MailboxInterface => $this->makeImap();
+        $this->smtp = $smtp ?? fn (string $key): SmtpTransport => $this->makeSmtp($key);
+        $this->imap = $imap ?? fn (string $key): MailboxInterface => $this->makeImap($key);
     }
 
     public function send(Mailbox $mailbox, OutgoingMail $mail): SentMail
@@ -53,7 +54,7 @@ class OfficeTransport implements MailTransport
             throw new MailRejected($e->getMessage());
         }
 
-        $smtp = ($this->smtp)();
+        $smtp = ($this->smtp)($mailbox->key);
         try {
             $smtp->start();
         } catch (Throwable $e) {
@@ -77,7 +78,7 @@ class OfficeTransport implements MailTransport
             }
         }
 
-        $this->keepCopy($sent?->toString() ?? $email->toString());
+        $this->keepCopy($mailbox->key, $sent?->toString() ?? $email->toString());
 
         return new SentMail($mail->messageId);
     }
@@ -90,8 +91,8 @@ class OfficeTransport implements MailTransport
         $imap = null;
 
         try {
-            $imap = ($this->imap)();
-            foreach (config('mailboxes.office.folders') as $path) {
+            $imap = ($this->imap)($mailbox->key);
+            foreach (config("mailboxes.{$mailbox->key}.folders") as $path) {
                 $folder = $imap->folders()->find($path);
                 if ($folder === null) {
                     continue;
@@ -129,7 +130,7 @@ class OfficeTransport implements MailTransport
     public function test(Mailbox $mailbox): void
     {
         try {
-            $smtp = ($this->smtp)();
+            $smtp = ($this->smtp)($mailbox->key);
             $smtp->start();
             $smtp->stop();
         } catch (Throwable $e) {
@@ -137,7 +138,7 @@ class OfficeTransport implements MailTransport
         }
 
         try {
-            $imap = ($this->imap)();
+            $imap = ($this->imap)($mailbox->key);
             $imap->connect();
             $imap->inbox()->status();
             $imap->disconnect();
@@ -182,26 +183,26 @@ class OfficeTransport implements MailTransport
         );
     }
 
-    private function keepCopy(string $raw): void
+    private function keepCopy(string $key, string $raw): void
     {
         try {
-            $imap = ($this->imap)();
-            $folder = $imap->folders()->find((string) config('mailboxes.office.sent_folder'));
+            $imap = ($this->imap)($key);
+            $folder = $imap->folders()->find((string) config("mailboxes.{$key}.sent_folder"));
             if ($folder === null) {
-                Log::warning('Office mailbox: no Sent folder named '.config('mailboxes.office.sent_folder').'; no copy saved.');
+                Log::warning("{$key} mailbox: no Sent folder named ".config("mailboxes.{$key}.sent_folder").'; no copy saved.');
 
                 return;
             }
             $folder->messages()->append($raw, ['\\Seen']);
             $imap->disconnect();
         } catch (Throwable $e) {
-            Log::warning($this->clean('Office mailbox: could not save a copy in Sent: '.$e->getMessage()));
+            Log::warning($this->clean("{$key} mailbox: could not save a copy in Sent: ".$e->getMessage()));
         }
     }
 
-    private function makeSmtp(): SmtpTransport
+    private function makeSmtp(string $key): SmtpTransport
     {
-        $c = config('mailboxes.office');
+        $c = config("mailboxes.{$key}");
         $smtp = new EsmtpTransport($c['smtp_host'], $c['smtp_port'], $c['smtp_port'] === 465 ? true : null);
         $smtp->setUsername($c['address']);
         $smtp->setPassword((string) $c['password']);
@@ -211,9 +212,9 @@ class OfficeTransport implements MailTransport
         return $smtp;
     }
 
-    private function makeImap(): MailboxInterface
+    private function makeImap(string $key): MailboxInterface
     {
-        $c = config('mailboxes.office');
+        $c = config("mailboxes.{$key}");
 
         return new ImapMailbox([
             'host' => $c['imap_host'],
@@ -225,11 +226,11 @@ class OfficeTransport implements MailTransport
         ]);
     }
 
-    /** Error text for the screen and logs: never the password, never too long. */
+    /** Error text for the screen and logs: never a password, never too long. */
     private function clean(string $message): string
     {
-        $password = (string) config('mailboxes.office.password');
+        $passwords = array_filter([(string) config('mailboxes.office.password'), (string) config('mailboxes.agency.password')]);
 
-        return Str::limit($password === '' ? $message : str_replace($password, '[hidden]', $message), 400);
+        return Str::limit(str_replace($passwords, '[hidden]', $message), 400);
     }
 }

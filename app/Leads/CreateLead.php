@@ -34,7 +34,7 @@ class CreateLead
             'email' => ['required', 'email:rfc,filter', 'max:255', Rule::unique('leads', 'email'), Rule::notIn($ownAddresses)],
             'name' => ['nullable', 'string', 'max:100', $oneLine],
             'company' => ['nullable', 'string', 'max:150', $oneLine],
-            'send_choice' => ['required', Rule::in(['office', 'gmail', 'both'])],
+            'send_choice' => ['required', Rule::in(['office', 'agency', 'gmail', 'both'])],
         ], [
             'email.unique' => 'This email is already a lead.',
             'email.not_in' => 'This is one of our own mailboxes.',

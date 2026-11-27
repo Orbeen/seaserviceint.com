@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * One of the two sending mailboxes: key 'office' (SMTP/IMAP, password in .env)
+ * A sending mailbox: 'office' or 'agency' (SMTP/IMAP, password in .env)
  * or 'gmail' (Gmail API, refresh token in `secret`, encrypted).
  */
 class Mailbox extends Model
@@ -29,7 +29,7 @@ class Mailbox extends Model
     public function isConnected(): bool
     {
         return match ($this->key) {
-            'office' => filled(config('mailboxes.office.password')),
+            'office', 'agency' => filled(config("mailboxes.{$this->key}.password")),
             'gmail' => filled($this->secret),
             default => false,
         };
@@ -37,7 +37,7 @@ class Mailbox extends Model
 
     public function label(): string
     {
-        return $this->key === 'gmail' ? 'Gmail' : 'Office';
+        return ucfirst($this->key);
     }
 
     public function leads(): HasMany

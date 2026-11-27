@@ -19,13 +19,14 @@
    (asks for the email and a password of at least 12 characters; the password is not shown).
    Use this script, not `artisan user:create` typed by hand: this server can't hide typed input for PHP.
 2. **Office mailbox:** `ssh -t indigo-seaservint "bash ~/set-office-password.sh"` (hidden input; saves it in `.env`
-   and rebuilds the config cache). Both scripts live only in the server's home folder.
+   and rebuilds the config cache). For agency@ use `bash ~/set-agency-password.sh`. These scripts live only in
+   the server's home folder.
 3. **Gmail:** in Google Cloud (signed in as seaservint@gmail.com) enable the Gmail API, add the
    scopes `gmail.send` and `gmail.readonly` on the consent screen, publish the app ("In production"),
    and create an OAuth client of type Web application with redirect URI
    `https://email.seaservint.com/gmail/callback`. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
    in `.env`, run the cache command, then press **Settings → Connect Gmail**.
-4. **Settings:** press Test Office and Test Gmail, write the three emails.
+4. **Settings:** press Test for each mailbox (Agency, Gmail, Office), write the three emails.
 
 Cache command (run after every `.env` change):
 ```

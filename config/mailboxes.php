@@ -1,7 +1,7 @@
 <?php
 
 /*
- * The two sending mailboxes. Secrets come from .env only; the Gmail refresh
+ * The sending mailboxes: two on the domain's mail server (office, agency) and Gmail. Secrets come from .env only; the Gmail refresh
  * token is stored encrypted in the mailboxes table after "Connect Gmail".
  */
 return [
@@ -14,6 +14,17 @@ return [
         'imap_port' => (int) env('OFFICE_IMAP_PORT', 993),
         'folders' => array_values(array_filter(array_map('trim', explode(',', (string) env('OFFICE_IMAP_FOLDERS', 'INBOX,INBOX.spam,INBOX.Junk'))))),
         'sent_folder' => env('OFFICE_IMAP_SENT_FOLDER', 'INBOX.Sent'),
+    ],
+
+    'agency' => [
+        'address' => env('AGENCY_ADDRESS', 'agency@seaservint.com'),
+        'password' => env('AGENCY_PASSWORD'),
+        'smtp_host' => env('AGENCY_SMTP_HOST', 'mail.seaservint.com'),
+        'smtp_port' => (int) env('AGENCY_SMTP_PORT', 465),
+        'imap_host' => env('AGENCY_IMAP_HOST', 'mail.seaservint.com'),
+        'imap_port' => (int) env('AGENCY_IMAP_PORT', 993),
+        'folders' => array_values(array_filter(array_map('trim', explode(',', (string) env('AGENCY_IMAP_FOLDERS', 'INBOX,INBOX.spam,INBOX.Junk'))))),
+        'sent_folder' => env('AGENCY_IMAP_SENT_FOLDER', 'INBOX.Sent'),
     ],
 
     'gmail' => [

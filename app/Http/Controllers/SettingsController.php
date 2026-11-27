@@ -35,9 +35,7 @@ class SettingsController extends Controller
             'body_3' => ['required', 'string', 'max:20000'],
             'day_2' => ['required', 'integer', 'min:1', 'max:59'],
             'day_3' => ['required', 'integer', 'gt:day_2', 'max:60'],
-            'limit_office' => ['required', 'integer', 'min:1', 'max:200'],
-            'limit_gmail' => ['required', 'integer', 'min:1', 'max:200'],
-        ], [
+        ] + Mailbox::pluck('key')->mapWithKeys(fn ($key) => ["limit_{$key}" => ['required', 'integer', 'min:1', 'max:200']])->all(), [
             'subject_1.not_regex' => 'The subject must be on one line.',
             'day_3.gt' => 'Email 3 must come after email 2.',
         ]);
@@ -46,8 +44,9 @@ class SettingsController extends Controller
             SequenceStep::where('position', 1)->update(['subject' => $v['subject_1'], 'body' => $v['body_1']]);
             SequenceStep::where('position', 2)->update(['body' => $v['body_2'], 'day_offset' => $v['day_2']]);
             SequenceStep::where('position', 3)->update(['body' => $v['body_3'], 'day_offset' => $v['day_3']]);
-            Mailbox::where('key', 'office')->update(['daily_limit' => $v['limit_office']]);
-            Mailbox::where('key', 'gmail')->update(['daily_limit' => $v['limit_gmail']]);
+            foreach (Mailbox::all() as $mailbox) {
+                $mailbox->update(['daily_limit' => $v["limit_{$mailbox->key}"]]);
+            }
         });
 
         return redirect()->route('settings.edit')->with('status', 'Settings saved.');

@@ -184,6 +184,35 @@ class OfficeTransportTest extends TestCase
         $this->assertStringContainsString('Message-ID: <abc-2@seaservint.com>', (string) $sentFolder->getMessages()[0]);
     }
 
+    public function test_agency_mailbox_connects_with_its_own_settings_and_hides_its_password(): void
+    {
+        config(['mailboxes.agency.password' => 'agency-pw-123']);
+        $keys = [];
+        $t = new OfficeTransport(
+            function (string $key) use (&$keys) {
+                $keys[] = $key;
+
+                return new class extends EsmtpTransport
+                {
+                    public function start(): void
+                    {
+                        throw new TransportException('auth failed for agency-pw-123');
+                    }
+                };
+            },
+            fn () => new FakeMailbox(folders: [new FakeFolder('INBOX')]),
+        );
+
+        try {
+            $t->send(Mailbox::where('key', 'agency')->sole(), $this->outgoing());
+            $this->fail('expected the error');
+        } catch (MailNotSent $e) {
+            $this->assertStringNotContainsString('agency-pw-123', $e->getMessage());
+        }
+        $this->assertSame(['agency'], $keys);
+        $this->assertSame('Agency', Mailbox::where('key', 'agency')->sole()->label());
+    }
+
     public function test_failed_copy_to_sent_folder_does_not_fail_the_send(): void
     {
         $t = $this->office(imap: new FakeMailbox(folders: [new FakeFolder('INBOX')]));

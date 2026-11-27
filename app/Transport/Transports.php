@@ -11,7 +11,7 @@ class Transports
     public static function for(Mailbox $mailbox): MailTransport
     {
         return app(match ($mailbox->key) {
-            'office' => OfficeTransport::class,
+            'office', 'agency' => OfficeTransport::class,
             'gmail' => GmailTransport::class,
             default => throw new InvalidArgumentException("Unknown mailbox '{$mailbox->key}'."),
         });

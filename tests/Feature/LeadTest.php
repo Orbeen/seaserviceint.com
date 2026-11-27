@@ -43,7 +43,7 @@ class LeadTest extends TestCase
 
     public function test_mailboxes_and_steps_are_seeded(): void
     {
-        $this->assertSame(['gmail', 'office'], Mailbox::orderBy('key')->pluck('key')->all());
+        $this->assertSame(['agency', 'gmail', 'office'], Mailbox::orderBy('key')->pluck('key')->all());
         $this->assertSame([0, 2, 4], SequenceStep::orderBy('position')->pluck('day_offset')->all());
         $this->assertSame(40, Mailbox::first()->daily_limit);
     }
@@ -83,6 +83,23 @@ class LeadTest extends TestCase
 
         $this->assertSame(
             ['gmail', 'office', 'gmail', 'office'],
+            Lead::orderBy('id')->with('mailbox')->get()->map(fn ($l) => $l->mailbox->key)->all(),
+        );
+    }
+
+    public function test_all_takes_turns_over_three_mailboxes(): void
+    {
+        $this->connectBoth();
+        config(['mailboxes.agency.password' => 'secret']);
+        $this->writeTemplates();
+
+        foreach (['a', 'b', 'c', 'd'] as $n) {
+            $this->addLead(['email' => "{$n}@example.com"])->assertSessionHasNoErrors();
+        }
+        $this->addLead(['email' => 'e@example.com', 'send_choice' => 'agency'])->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['gmail', 'office', 'agency', 'gmail', 'agency'],
             Lead::orderBy('id')->with('mailbox')->get()->map(fn ($l) => $l->mailbox->key)->all(),
         );
     }
@@ -201,6 +218,7 @@ class LeadTest extends TestCase
         $this->assertSame('Hello {{name}}', SequenceStep::where('position', 1)->value('subject'));
         $this->assertSame('Third', SequenceStep::where('position', 3)->value('body'));
         $this->assertSame(25, Mailbox::where('key', 'office')->value('daily_limit'));
+        $this->assertSame(30, Mailbox::where('key', 'agency')->value('daily_limit'));
         $this->assertTrue(SequenceStep::allReady());
         $this->get('/settings')->assertOk()->assertSee('Hello {{name}}');
     }
@@ -224,7 +242,7 @@ class LeadTest extends TestCase
     {
         return $override + [
             'subject_1' => 'Hello {{name}}', 'body_1' => 'First', 'body_2' => 'Second', 'body_3' => 'Third',
-            'day_2' => 3, 'day_3' => 7, 'limit_office' => 25, 'limit_gmail' => 40,
+            'day_2' => 3, 'day_3' => 7, 'limit_office' => 25, 'limit_gmail' => 40, 'limit_agency' => 30,
         ];
     }
 

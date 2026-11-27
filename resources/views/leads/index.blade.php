@@ -25,7 +25,7 @@
         <div>
             <label for="send_choice" class="mb-1 block text-sm font-medium">Send from</label>
             <select id="send_choice" name="send_choice" class="w-full rounded border border-slate-300 px-3 py-2">
-                @foreach (['both' => 'Both (split)', 'gmail' => 'Gmail', 'office' => 'Office'] as $value => $label)
+                @foreach (['both' => 'All (split)', 'gmail' => 'Gmail', 'office' => 'Office', 'agency' => 'Agency'] as $value => $label)
                     <option value="{{ $value }}" @selected(old('send_choice', 'both') === $value)>{{ $label }}</option>
                 @endforeach
             </select>

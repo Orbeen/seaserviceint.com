@@ -7,8 +7,8 @@ use App\Models\Mailbox;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Chooses the mailbox for a new lead. "both" alternates: it takes the mailbox
- * the previous "both" lead did not get (Gmail first), or the only connected one.
+ * Chooses the mailbox for a new lead. "both" (shown as "All") takes turns over the
+ * connected mailboxes: the one after the previous "both" lead's (Gmail first).
  */
 class MailboxPicker
 {
@@ -22,13 +22,14 @@ class MailboxPicker
         if ($connected->isEmpty()) {
             $this->fail();
         }
-        if ($connected->count() === 1) {
-            return $connected->first();
+        $lastKey = Lead::where('send_choice', 'both')->latest('id')->first()?->mailbox?->key;
+        $keys = $connected->keys()->values();
+        $last = $keys->search($lastKey);
+        if ($last === false) {
+            return $connected->get('gmail') ?? $connected->first();
         }
 
-        $lastKey = Lead::where('send_choice', 'both')->latest('id')->first()?->mailbox?->key;
-
-        return $lastKey === 'gmail' ? $connected['office'] : $connected['gmail'];
+        return $connected[$keys[($last + 1) % $keys->count()]];
     }
 
     private function fail(): never
