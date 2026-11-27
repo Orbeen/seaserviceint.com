@@ -15,9 +15,11 @@
 - File modes: folders 755, files 644, `.env` 600. Group-writable folders make the web server answer 500.
 
 ## Things only the owner does
-1. **Login:** `ssh -t indigo-seaservint "cd seaservint-email && /opt/cpanel/ea-php83/root/usr/bin/php artisan user:create"`
-   (asks for the email and a password of at least 12 characters; nothing is shown).
-2. **Office mailbox:** add `OFFICE_PASSWORD=...` to `~/seaservint-email/.env`, then run the cache command below.
+1. **Login (or a new password for it):** `ssh -t indigo-seaservint "bash ~/set-login.sh"`
+   (asks for the email and a password of at least 12 characters; the password is not shown).
+   Use this script, not `artisan user:create` typed by hand: this server can't hide typed input for PHP.
+2. **Office mailbox:** `ssh -t indigo-seaservint "bash ~/set-office-password.sh"` (hidden input; saves it in `.env`
+   and rebuilds the config cache). Both scripts live only in the server's home folder.
 3. **Gmail:** in Google Cloud (signed in as seaservint@gmail.com) enable the Gmail API, add the
    scopes `gmail.send` and `gmail.readonly` on the consent screen, publish the app ("In production"),
    and create an OAuth client of type Web application with redirect URI

@@ -6,6 +6,7 @@ use App\Sequence\Sender;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Validator;
+use Symfony\Component\Console\Question\Question;
 
 /*
  * Cron runs `php artisan schedule:run` every minute. Schedule::call (not
@@ -27,13 +28,15 @@ Artisan::command('mail:send', function (Sender $sender) {
 
 /*
  * Create a login, or set a new password for an existing one.
- * Interactive: asks for the password without showing it.
+ * Interactive: asks for the password without showing it (stops if it can't be hidden).
  * Non-interactive (cPanel one-time cron): reads ADMIN_EMAIL and ADMIN_PASSWORD.
  */
 Artisan::command('user:create {email?}', function () {
     $interactive = $this->input->isInteractive();
     $email = $this->argument('email') ?? ($interactive ? $this->ask('Email') : env('ADMIN_EMAIL'));
-    $password = $interactive ? $this->secret('Password (min 12 characters)') : env('ADMIN_PASSWORD');
+    // No fallback: where the input can't be hidden (no stty), refuse rather than show the password.
+    $hidden = (new Question('Password (min 12 characters)'))->setHidden(true)->setHiddenFallback(false);
+    $password = $interactive ? $this->output->askQuestion($hidden) : env('ADMIN_PASSWORD');
     $email = mb_strtolower(trim((string) $email));
 
     $validator = Validator::make(
