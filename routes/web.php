@@ -21,6 +21,9 @@ Route::middleware('throttle:10,1')->group(function () {
     Route::post('/unsubscribe/{token}', [UnsubscribeController::class, 'store']);
 });
 
+// Public: linked from the Google sign-in (OAuth consent) screen.
+Route::view('/privacy', 'privacy')->name('privacy');
+
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/', DashboardController::class)->name('dashboard');
