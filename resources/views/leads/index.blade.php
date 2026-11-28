@@ -6,32 +6,81 @@
 <h1 class="mb-4 text-xl font-semibold">Leads</h1>
 
 <section class="mb-6 rounded-lg border border-slate-200 bg-white p-4">
-    <h2 class="mb-1 font-medium">Add leads</h2>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-medium">Add leads</h2>
+        <ul class="flex flex-wrap gap-2 text-xs" aria-label="Mailboxes">
+            @foreach ($mailboxes as $mb)
+                <li @class(['flex items-center gap-1 rounded-full border px-2 py-0.5',
+                    'border-emerald-200 bg-emerald-50 text-emerald-800' => $mb->isConnected(),
+                    'border-amber-200 bg-amber-50 text-amber-800' => ! $mb->isConnected()])>
+                    <span aria-hidden="true" @class(['h-1.5 w-1.5 rounded-full', 'bg-emerald-500' => $mb->isConnected(), 'bg-amber-500' => ! $mb->isConnected()])></span>
+                    {{ $mb->label() }} {{ $mb->isConnected() ? 'connected' : 'not connected' }}
+                </li>
+            @endforeach
+        </ul>
+    </div>
+
     <form method="POST" action="{{ route('leads.store') }}">
         @csrf
-        <label for="leads" class="mb-2 block text-sm text-slate-600">
-            One lead per line: <strong>email, company, department, mailbox</strong>. Copy the four columns from Excel or Google Sheets and paste.
-            Department must be one from Settings (or empty). Mailbox: <strong>auto</strong> (or empty) takes turns over the connected mailboxes; or gmail, office, agency.
-            Up to {{ \App\Leads\ImportLeads::MAX_LINES }} at a time; if a line has a problem, nothing is added.
-        </label>
-        <textarea id="leads" name="leads" rows="8" required spellcheck="false"
+        <p class="mb-2 text-sm text-slate-600">Copy these four columns from Excel or Google Sheets and paste them below, one lead per line.</p>
+
+        {{-- The columns, laid out like the spreadsheet they come from. --}}
+        <div class="mb-2 grid grid-cols-2 gap-px overflow-hidden rounded border border-slate-200 bg-slate-200 text-xs sm:grid-cols-4">
+            <div class="bg-slate-50 px-3 py-2"><p class="font-semibold text-slate-800">1. Email</p><p class="text-slate-500">Required</p></div>
+            <div class="bg-slate-50 px-3 py-2"><p class="font-semibold text-slate-800">2. Company</p><p class="text-slate-500">Required, used in "Dear … team"</p></div>
+            <div class="bg-slate-50 px-3 py-2">
+                <p class="font-semibold text-slate-800">3. Department</p>
+                <p class="text-slate-500">
+                    Optional:
+                    @forelse ($departments as $dept)
+                        {{ $dept->name }}@if (! $loop->last), @endif
+                    @empty
+                        <a href="{{ route('settings.edit') }}" class="text-sky-700 underline">add departments in Settings</a>
+                    @endforelse
+                </p>
+            </div>
+            <div class="bg-slate-50 px-3 py-2"><p class="font-semibold text-slate-800">4. Mailbox</p><p class="text-slate-500">Optional: <strong>auto</strong> (takes turns), gmail, office, agency</p></div>
+        </div>
+
+        <label for="leads" class="sr-only">Leads, one per line</label>
+        <textarea id="leads" name="leads" rows="8" required spellcheck="false" aria-describedby="leads_count"
                   placeholder="ops@oceanline.com&#9;Ocean Line&#9;Operations&#9;auto&#10;purchase@bluefleet.com&#9;Blue Fleet&#9;Purchasing&#9;office"
-                  class="mb-3 w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm">{{ old('leads') }}</textarea>
-        <div>
-            @if ($errors->any())
-                <ul class="mb-2 text-sm text-red-600" role="alert">
+                  @class(['w-full rounded border px-3 py-2 font-mono text-sm', 'border-red-300' => $errors->has('leads'), 'border-slate-300' => ! $errors->has('leads')])>{{ old('leads') }}</textarea>
+        <p id="leads_count" class="mb-3 text-xs text-slate-500" aria-live="polite">
+            Up to {{ \App\Leads\ImportLeads::MAX_LINES }} at a time. A header row (email, company, …) is skipped.
+        </p>
+
+        @if ($errors->any())
+            <div class="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                <p class="font-medium">Nothing was added. Fix these lines and press the button again:</p>
+                <ul class="mt-1 list-disc pl-5">
                     @foreach ($errors->all() as $error) <li>{{ $error }}</li> @endforeach
                 </ul>
-            @endif
+            </div>
+        @endif
+
+        <div class="flex flex-wrap items-center gap-3">
             <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Add leads and start emails</button>
-            <span class="mt-2 block text-sm text-slate-500 sm:mt-0 sm:ml-3 sm:inline">
-                @foreach ($mailboxes as $mb)
-                    {{ $mb->label() }}: {{ $mb->isConnected() ? 'connected' : 'not connected' }}@if (! $loop->last) · @endif
-                @endforeach
-            </span>
+            <span class="text-xs text-slate-500">All lines are checked first; if one has a problem, none are added.</span>
         </div>
     </form>
 </section>
+<script>
+    // Live line count, so a paste that lost or doubled rows is noticed before sending.
+    (() => {
+        const box = document.getElementById('leads'), out = document.getElementById('leads_count'), max = {{ \App\Leads\ImportLeads::MAX_LINES }};
+        const hint = out.textContent;
+        const update = () => {
+            const lines = box.value.split(/\r\n|\r|\n/).filter(l => l.trim() !== '');
+            if (lines.length && /^\s*"?email"?\s*[\t,]/i.test(lines[0])) lines.shift();
+            const n = lines.length;
+            out.textContent = n === 0 ? hint : `${n} ${n === 1 ? 'lead' : 'leads'} ready` + (n > max ? ` — too many, at most ${max} at a time.` : '.');
+            out.className = 'mb-3 text-xs ' + (n > max ? 'text-red-700' : n ? 'text-slate-700' : 'text-slate-500');
+        };
+        box.addEventListener('input', update);
+        update();
+    })();
+</script>
 
 @include('partials.department-filter')
 
