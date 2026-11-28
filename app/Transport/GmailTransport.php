@@ -21,9 +21,10 @@ use Throwable;
  * Gmail can replace our Message-ID, so the real one is read back; if that
  * read fails the mail still counts as sent.
  *
- * Reading: the cursor is the epoch second the last read started. Each read
- * lists mail after cursor - 1 hour, Spam and Trash included, without our own
- * sent mail; ids already stored are not fetched again.
+ * Reading: the cursor holds the epoch second the last read started and the ids
+ * it listed. Each read lists mail after that second - 1 hour, Spam and Trash
+ * included, without our own sent mail; ids already stored or already listed
+ * last time are not fetched again.
  */
 class GmailTransport implements MailTransport
 {
@@ -78,7 +79,11 @@ class GmailTransport implements MailTransport
         try {
             $token = $this->auth->accessToken($mailbox);
             $startedAt = now()->timestamp;
-            $after = (int) ($mailbox->sync_cursor ?: now()->subDay()->timestamp) - self::OVERLAP_SECONDS;
+            // Cursor: {"after": epoch, "seen": ids listed last time}; older versions stored only the epoch.
+            $cursor = json_decode((string) $mailbox->sync_cursor, true);
+            $seen = is_array($cursor) ? ($cursor['seen'] ?? []) : [];
+            $since = is_array($cursor) ? ($cursor['after'] ?? null) : $mailbox->sync_cursor;
+            $after = (int) ($since ?: now()->subDay()->timestamp) - self::OVERLAP_SECONDS;
 
             $ids = [];
             $page = null;
@@ -97,14 +102,15 @@ class GmailTransport implements MailTransport
 
             $known = Message::where('mailbox_id', $mailbox->id)->whereIn('remote_id', $ids)->pluck('remote_id')->all();
             $mails = [];
-            foreach (array_diff(array_unique($ids), $known) as $id) {
+            // Mail listed last time was already looked at (the cursor is saved only after processing), so skip it.
+            foreach (array_diff(array_unique($ids), $known, $seen) as $id) {
                 $mails[] = $this->toIncoming($this->get($token, '/messages/'.rawurlencode($id), ['format' => 'full']));
             }
         } catch (Throwable $e) {
             throw new RuntimeException('Gmail: '.Str::limit($e->getMessage(), 400));
         }
 
-        return new FetchResult($mails, (string) $startedAt);
+        return new FetchResult($mails, json_encode(['after' => $startedAt, 'seen' => array_values(array_unique($ids))]));
     }
 
     public function test(Mailbox $mailbox): void

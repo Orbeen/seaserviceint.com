@@ -306,7 +306,7 @@ class GmailTest extends TestCase
         $this->assertTrue($html->isAutoReply);
         $this->assertTrue($bounce->isBounce);
         $this->assertSame('gone@example.com', $bounce->bouncedAddress);
-        $this->assertSame((string) now()->timestamp, $result->cursor);
+        $this->assertSame(['after' => now()->timestamp, 'seen' => ['p1', 'h2', 'b3']], json_decode($result->cursor, true));
     }
 
     public function test_fetch_skips_mail_already_stored(): void
@@ -318,6 +318,26 @@ class GmailTest extends TestCase
 
         $this->assertSame([], app(GmailTransport::class)->fetch($mailbox)->mails);
         Http::assertNotSent(fn (Request $r) => str_starts_with($r->url(), self::API.'/messages/p1'));
+    }
+
+    public function test_fetch_does_not_download_mail_it_checked_last_time(): void
+    {
+        $mailbox = $this->connected();
+        $mailbox->update(['sync_cursor' => json_encode(['after' => now()->subMinutes(5)->timestamp, 'seen' => ['old1']])]);
+        Http::fake($this->tokenOk() + [
+            self::API.'/messages?*' => Http::response(['messages' => [['id' => 'old1', 'threadId' => 't1'], ['id' => 'new2', 'threadId' => 't2']]]),
+            self::API.'/messages/new2*' => Http::response(['id' => 'new2', 'threadId' => 't2', 'payload' => [
+                'mimeType' => 'text/plain', 'headers' => [['name' => 'From', 'value' => 'x@example.com']], 'body' => ['data' => self::b64('Hi')],
+            ]]),
+        ]);
+
+        $result = app(GmailTransport::class)->fetch($mailbox);
+
+        $this->assertSame(['new2'], array_map(fn ($m) => $m->remoteId, $result->mails));
+        Http::assertNotSent(fn (Request $r) => str_starts_with($r->url(), self::API.'/messages/old1'));
+        Http::assertSent(fn (Request $r) => str_starts_with($r->url(), self::API.'/messages?')
+            && $r['q'] === 'after:'.(now()->subMinutes(5)->timestamp - 3600).' -in:sent -in:drafts -in:chats');
+        $this->assertSame(['old1', 'new2'], json_decode($result->cursor, true)['seen']);
     }
 
     public function test_fetch_error_is_reported(): void

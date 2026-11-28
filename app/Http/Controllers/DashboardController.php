@@ -21,7 +21,8 @@ class DashboardController extends Controller
             'active' => Lead::where('status', LeadStatus::Active->value)->count(),
             'sentToday' => Message::where('direction', 'out')->where('status', MessageStatus::Sent->value)->where('sent_at', '>=', today())->count(),
             'waitingReplies' => Message::where('direction', 'in')->where('is_auto', false)->whereNull('read_at')->count(),
-            'problems' => Message::where('direction', 'out')->whereIn('status', $problemStatuses)->count(),
+            // Sequence emails only, like the list below: those are the ones with Retry / Mark as sent.
+            'problems' => Message::where('direction', 'out')->whereNotNull('step')->whereIn('status', $problemStatuses)->count(),
         ];
 
         $warnings = [];

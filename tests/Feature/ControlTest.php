@@ -176,6 +176,16 @@ class ControlTest extends TestCase
             ->assertSee('connection reset');
     }
 
+    public function test_dashboard_counts_only_problems_it_can_list(): void
+    {
+        $this->signIn();
+        $a = $this->lead('a@example.com');
+        // An unclear one-off email or Replies answer (no step): shown when sent, not a lasting Dashboard problem.
+        $a->messages()->create(['mailbox_id' => $a->mailbox_id, 'direction' => 'out', 'status' => MessageStatus::Unknown, 'error' => 'connection lost']);
+
+        $this->get('/')->assertOk()->assertViewHas('counts', fn ($c) => $c['problems'] === 0);
+    }
+
     public function test_dashboard_warns_when_a_mailbox_is_disconnected_or_not_synced_for_30_minutes(): void
     {
         $this->signIn();
