@@ -21,7 +21,11 @@ use Illuminate\Validation\ValidationException;
  */
 class CreateLead
 {
-    private ?\Illuminate\Database\Eloquent\Collection $steps = null;
+    /** @var array<int, ?int> department id (0 = none) => the set it gets */
+    private array $sets = [];
+
+    /** @var array<int, \Illuminate\Database\Eloquent\Collection> set (0 = General) => its steps */
+    private array $steps = [];
 
     public function __construct(private MailboxPicker $picker) {}
 
@@ -68,20 +72,27 @@ class CreateLead
     /** Saves a validated lead with its three scheduled emails; call inside a transaction. */
     public function save(array $valid, Mailbox $mailbox): Lead
     {
+        $departmentId = $valid['department_id'] ?? null;
+        // Read once per request per set: a paste saves up to 1000 leads.
+        if (! array_key_exists($departmentId ?? 0, $this->sets)) { // not ??=: null (General) is a cached answer
+            $this->sets[$departmentId ?? 0] = SequenceStep::setFor($departmentId);
+        }
+        $set = $this->sets[$departmentId ?? 0];
+        $steps = $this->steps[$set ?? 0] ??= SequenceStep::forSet($set)->orderBy('position')->get();
+
         $lead = Lead::create([
             'email' => $valid['email'],
             'name' => $valid['name'] ?? null,
             'company' => $valid['company'] ?? null,
-            'department_id' => $valid['department_id'] ?? null,
+            'department_id' => $departmentId,
+            'sequence_department_id' => $set,
             'send_choice' => $valid['send_choice'],
             'mailbox_id' => $mailbox->id,
             'status' => LeadStatus::Active,
             'unsubscribe_token' => Str::random(64),
         ]);
 
-        // Read once per request: a paste saves up to 1000 leads with the same steps.
-        $this->steps ??= SequenceStep::orderBy('position')->get();
-        foreach ($this->steps as $step) {
+        foreach ($steps as $step) {
             $lead->messages()->create([
                 'mailbox_id' => $mailbox->id,
                 'direction' => 'out',
