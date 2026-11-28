@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Department;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
 use App\Transport\Transports;
@@ -23,6 +24,7 @@ class SettingsController extends Controller
         return view('settings', [
             'steps' => SequenceStep::orderBy('position')->get()->keyBy('position'),
             'mailboxes' => Mailbox::orderBy('key')->get(),
+            'departments' => Department::withCount('leads')->orderBy('name')->get(),
         ]);
     }
 

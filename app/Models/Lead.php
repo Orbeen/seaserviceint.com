@@ -23,6 +23,11 @@ class Lead extends Model
         return $this->belongsTo(Mailbox::class);
     }
 
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class);
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class);

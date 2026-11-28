@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\GmailConnectController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\MessageController;
@@ -42,6 +43,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/mailboxes/{mailbox}/test', [SettingsController::class, 'testMailbox'])->name('settings.test');
+
+    Route::post('/departments', [DepartmentController::class, 'store'])->name('departments.store');
+    Route::put('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
+    Route::delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.destroy');
 
     Route::get('/gmail/connect', [GmailConnectController::class, 'connect'])->name('gmail.connect');
     Route::get('/gmail/callback', [GmailConnectController::class, 'callback'])->name('gmail.callback');

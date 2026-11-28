@@ -17,7 +17,7 @@
 
     <section class="rounded-lg border border-slate-200 bg-white p-4">
         <h2 class="mb-1 font-medium">The three emails</h2>
-        <p class="mb-4 text-sm text-slate-500">You can use <code>@{{name}}</code> and <code>@{{company}}</code>. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
+        <p class="mb-4 text-sm text-slate-500">You can use <code>@{{name}}</code>, <code>@{{company}}</code> and <code>@{{department}}</code>. "Dear <code>@{{company}} @{{department}}</code> team," becomes "Dear Ocean Line Operations team,", or "Dear Ocean Line team," when the lead has no department. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
 
         @foreach ([1, 2, 3] as $n)
             <fieldset class="mb-5">
@@ -68,6 +68,42 @@
 
     <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save settings</button>
 </form>
+
+<section class="mt-6 rounded-lg border border-slate-200 bg-white p-4">
+    <h2 class="mb-1 font-medium">Departments</h2>
+    <p class="mb-3 text-sm text-slate-500">Used in the greeting and to filter Leads and Replies. A department with leads can be renamed but not deleted.</p>
+    <ul class="mb-4 space-y-2">
+        @forelse ($departments as $dept)
+            <li class="flex flex-wrap items-center gap-2">
+                <form method="POST" action="{{ route('departments.update', $dept) }}" class="flex items-center gap-2">
+                    @csrf
+                    @method('PUT')
+                    <label for="dept_{{ $dept->id }}" class="sr-only">Name of {{ $dept->name }}</label>
+                    <input id="dept_{{ $dept->id }}" name="name" value="{{ $dept->name }}" maxlength="60" required
+                           class="w-48 rounded border border-slate-300 px-2 py-1 text-sm">
+                    <button class="rounded border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100">Rename</button>
+                </form>
+                <span class="text-xs text-slate-500">{{ $dept->leads_count }} {{ Str::plural('lead', $dept->leads_count) }}</span>
+                @if ($dept->leads_count === 0)
+                    <form method="POST" action="{{ route('departments.destroy', $dept) }}">
+                        @csrf
+                        @method('DELETE')
+                        <button class="rounded border border-red-200 px-2 py-1 text-sm text-red-700 hover:bg-red-50">Delete</button>
+                    </form>
+                @endif
+            </li>
+        @empty
+            <li class="text-sm text-slate-500">No departments yet.</li>
+        @endforelse
+    </ul>
+    <form method="POST" action="{{ route('departments.store') }}" class="flex items-center gap-2">
+        @csrf
+        <label for="new_department" class="sr-only">New department</label>
+        <input id="new_department" name="name" placeholder="New department, e.g. Operations" maxlength="60" required
+               class="w-64 rounded border border-slate-300 px-2 py-1 text-sm">
+        <button class="rounded bg-sky-700 px-3 py-1 text-sm font-medium text-white hover:bg-sky-800">Add</button>
+    </form>
+</section>
 
 <section class="mt-6 rounded-lg border border-slate-200 bg-white p-4">
     <h2 class="mb-1 font-medium">Test the mailboxes</h2>
