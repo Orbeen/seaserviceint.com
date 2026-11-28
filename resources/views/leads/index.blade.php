@@ -20,65 +20,174 @@
         </ul>
     </div>
 
-    <form method="POST" action="{{ route('leads.store') }}">
+    <form method="POST" action="{{ route('leads.store') }}" id="leads_form">
         @csrf
-        <p class="mb-2 text-sm text-slate-600">Copy these four columns from Excel or Google Sheets and paste them below, one lead per line.</p>
+        <p class="mb-2 text-sm text-slate-600">
+            Type one lead per row, or copy rows from Excel or Google Sheets (email, company, department, mailbox) and paste them into any <strong>Email</strong> cell: the rows fill in by themselves.
+            @if ($departments->isEmpty())
+                <a href="{{ route('settings.edit') }}" class="text-sky-700 underline">Add departments in Settings</a> to choose them here.
+            @endif
+        </p>
 
-        {{-- The columns, laid out like the spreadsheet they come from. --}}
-        <div class="mb-2 grid grid-cols-2 gap-px overflow-hidden rounded border border-slate-200 bg-slate-200 text-xs sm:grid-cols-4">
-            <div class="bg-slate-50 px-3 py-2"><p class="font-semibold text-slate-800">1. Email</p><p class="text-slate-500">Required</p></div>
-            <div class="bg-slate-50 px-3 py-2"><p class="font-semibold text-slate-800">2. Company</p><p class="text-slate-500">Required, used in "Dear … team"</p></div>
-            <div class="bg-slate-50 px-3 py-2">
-                <p class="font-semibold text-slate-800">3. Department</p>
-                <p class="text-slate-500">
-                    Optional:
-                    @forelse ($departments as $dept)
-                        {{ $dept->name }}@if (! $loop->last), @endif
-                    @empty
-                        <a href="{{ route('settings.edit') }}" class="text-sky-700 underline">add departments in Settings</a>
-                    @endforelse
-                </p>
-            </div>
-            <div class="bg-slate-50 px-3 py-2"><p class="font-semibold text-slate-800">4. Mailbox</p><p class="text-slate-500">Optional: <strong>auto</strong> (takes turns), gmail, office, agency</p></div>
+        {{-- The grid writes its rows into this field as tab-separated lines (one per row) on submit; the server checks them as before. --}}
+        <textarea id="leads" name="leads" class="hidden" aria-hidden="true" tabindex="-1">{{ old('leads') }}</textarea>
+
+        <div class="mb-2 max-h-[28rem] overflow-auto rounded border border-slate-300">
+            <table class="w-full border-collapse text-sm" id="leads_grid">
+                <thead class="sticky top-0 z-10 bg-slate-100 text-left text-xs text-slate-600">
+                    <tr>
+                        <th class="w-10 border-b border-r border-slate-300 px-2 py-1.5 text-center font-medium">#</th>
+                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Email <span class="text-red-600">*</span></th>
+                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Company <span class="text-red-600">*</span></th>
+                        <th class="w-48 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Department</th>
+                        <th class="w-44 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Send from</th>
+                        <th class="w-10 border-b border-slate-300"><span class="sr-only">Remove</span></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
         </div>
 
-        <label for="leads" class="sr-only">Leads, one per line</label>
-        <textarea id="leads" name="leads" rows="8" required spellcheck="false" aria-describedby="leads_count"
-                  placeholder="ops@oceanline.com&#9;Ocean Line&#9;Operations&#9;auto&#10;purchase@bluefleet.com&#9;Blue Fleet&#9;Purchasing&#9;office"
-                  @class(['w-full rounded border px-3 py-2 font-mono text-sm', 'border-red-300' => $errors->has('leads'), 'border-slate-300' => ! $errors->has('leads')])>{{ old('leads') }}</textarea>
-        <p id="leads_count" class="mb-3 text-xs text-slate-500" aria-live="polite">
-            Up to {{ \App\Leads\ImportLeads::MAX_LINES }} at a time. A header row (email, company, …) is skipped.
-        </p>
+        <template id="lead_row">
+            <tr class="bg-white">
+                <td class="border-b border-r border-slate-200 bg-slate-50 px-2 text-center text-xs text-slate-500" data-n></td>
+                <td class="border-b border-r border-slate-200 p-0"><input data-col="email" type="text" inputmode="email" spellcheck="false" aria-label="Email" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
+                <td class="border-b border-r border-slate-200 p-0"><input data-col="company" type="text" maxlength="150" aria-label="Company" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
+                <td class="border-b border-r border-slate-200 p-0">
+                    <select data-col="department" aria-label="Department" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600">
+                        <option value="">—</option>
+                        @foreach ($departments as $dept)
+                            <option value="{{ $dept->name }}">{{ $dept->name }}</option>
+                        @endforeach
+                    </select>
+                </td>
+                <td class="border-b border-r border-slate-200 p-0">
+                    <select data-col="mailbox" aria-label="Send from" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600">
+                        <option value="auto">Auto (takes turns)</option>
+                        @foreach ($mailboxes as $mb)
+                            <option value="{{ $mb->key }}">{{ $mb->label() }}{{ $mb->isConnected() ? '' : ' (not connected)' }}</option>
+                        @endforeach
+                    </select>
+                </td>
+                <td class="border-b border-slate-200 text-center">
+                    <button type="button" data-remove class="rounded px-2 text-slate-400 hover:bg-red-50 hover:text-red-700" aria-label="Remove this row">&times;</button>
+                </td>
+            </tr>
+        </template>
+
+        <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            <button type="button" data-add="1" class="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">+ Row</button>
+            <button type="button" data-add="10" class="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">+ 10 rows</button>
+            <button type="button" id="leads_clear" class="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">Clear</button>
+            <span id="leads_count" class="ml-auto text-xs text-slate-600" aria-live="polite"></span>
+        </div>
 
         @if ($errors->any())
             <div class="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-                <p class="font-medium">Nothing was added. Fix these lines and press the button again:</p>
-                <ul class="mt-1 list-disc pl-5">
-                    @foreach ($errors->all() as $error) <li>{{ $error }}</li> @endforeach
+                <p class="font-medium">Nothing was added. Fix the rows marked in red and press the button again:</p>
+                <ul class="mt-1 list-disc pl-5" id="leads_errors">
+                    @foreach ($errors->all() as $error) <li>{{ str_replace('Line ', 'Row ', $error) }}</li> @endforeach
                 </ul>
             </div>
         @endif
 
         <div class="flex flex-wrap items-center gap-3">
             <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Add leads and start emails</button>
-            <span class="text-xs text-slate-500">All lines are checked first; if one has a problem, none are added.</span>
+            <span class="text-xs text-slate-500">Up to {{ \App\Leads\ImportLeads::MAX_LINES }} rows. All rows are checked first; if one has a problem, none are added.</span>
         </div>
     </form>
 </section>
 <script>
-    // Live line count, so a paste that lost or doubled rows is noticed before sending.
     (() => {
-        const box = document.getElementById('leads'), out = document.getElementById('leads_count'), max = {{ \App\Leads\ImportLeads::MAX_LINES }};
-        const hint = out.textContent;
-        const update = () => {
-            const lines = box.value.split(/\r\n|\r|\n/).filter(l => l.trim() !== '');
-            if (lines.length && /^\s*"?email"?\s*[\t,]/i.test(lines[0])) lines.shift();
-            const n = lines.length;
-            out.textContent = n === 0 ? hint : `${n} ${n === 1 ? 'lead' : 'leads'} ready` + (n > max ? ` — too many, at most ${max} at a time.` : '.');
-            out.className = 'mb-3 text-xs ' + (n > max ? 'text-red-700' : n ? 'text-slate-700' : 'text-slate-500');
+        const max = {{ \App\Leads\ImportLeads::MAX_LINES }};
+        const form = document.getElementById('leads_form'), store = document.getElementById('leads');
+        const body = document.querySelector('#leads_grid tbody'), tpl = document.getElementById('lead_row');
+        const count = document.getElementById('leads_count');
+        const cols = ['email', 'company', 'department', 'mailbox'];
+        const badRows = new Set([...document.querySelectorAll('#leads_errors li')]
+            .map(li => (li.textContent.match(/^Row (\d+):/) || [])[1]).filter(Boolean).map(Number));
+
+        const cell = (tr, col) => tr.querySelector(`[data-col="${col}"]`);
+        // A select gets the option matching the text (ignoring case); an unknown department is kept, marked, so the server names it.
+        const setSelect = (sel, text) => {
+            const t = text.trim(), opt = [...sel.options].find(o => o.value.toLowerCase() === t.toLowerCase() || o.text.toLowerCase() === t.toLowerCase());
+            if (opt || t === '') { sel.value = opt ? opt.value : sel.options[0].value; return; }
+            sel.add(new Option(`⚠ ${t}`, t)); sel.value = t;
         };
-        box.addEventListener('input', update);
-        update();
+        const fill = (tr, values) => cols.forEach((col, i) => {
+            const v = (values[i] ?? '').replace(/^"(.*)"$/s, '$1').replace(/""/g, '"').trim();
+            const el = cell(tr, col);
+            el.tagName === 'SELECT' ? setSelect(el, col === 'mailbox' && v === '' ? 'auto' : v) : (el.value = v);
+        });
+        const addRows = (n, after = null) => {
+            const made = [];
+            for (let i = 0; i < n; i++) {
+                const tr = tpl.content.firstElementChild.cloneNode(true);
+                after ? after.after(tr) : body.append(tr);
+                after = after ? tr : null;
+                made.push(tr);
+            }
+            renumber();
+            return made;
+        };
+        const filled = tr => cell(tr, 'email').value.trim() !== '' || cell(tr, 'company').value.trim() !== '';
+        const renumber = () => {
+            const rows = [...body.rows];
+            rows.forEach((tr, i) => {
+                tr.querySelector('[data-n]').textContent = i + 1;
+                tr.classList.toggle('bg-red-50', badRows.has(i + 1));
+            });
+            const n = rows.filter(filled).length;
+            count.textContent = n === 0 ? 'No leads yet.' : `${n} ${n === 1 ? 'lead' : 'leads'} ready` + (n > max ? ` — too many, at most ${max} at a time.` : '.');
+            count.classList.toggle('text-red-700', n > max);
+        };
+
+        // Rows from an earlier, refused submit come back in the same places, so "Row 4" still points at row 4.
+        const old = store.value.split(/\r\n|\r|\n/);
+        while (old.length && old[old.length - 1].trim() === '') old.pop();
+        old.forEach(line => fill(addRows(1)[0], line.split(line.includes('\t') ? '\t' : ',')));
+        addRows(Math.max(5 - body.rows.length, 1));
+
+        body.addEventListener('paste', e => {
+            const text = e.clipboardData.getData('text/plain');
+            if (!/[\t\n]/.test(text.trim()) || !e.target.matches('input')) return; // one value: normal paste
+            e.preventDefault();
+            let lines = text.replace(/\r\n|\r/g, '\n').split('\n');
+            while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+            if (lines.length && /^\s*"?email"?\s*(\t|,|$)/i.test(lines[0])) lines.shift();
+            let tr = e.target.closest('tr');
+            const start = cols.indexOf(e.target.dataset.col);
+            lines.forEach((line, i) => {
+                if (i > 0) tr = tr.nextElementSibling ?? addRows(1)[0];
+                const parts = line.split(line.includes('\t') ? '\t' : ',');
+                const current = cols.map(c => cell(tr, c).value);
+                parts.forEach((p, j) => { if (start + j < cols.length) current[start + j] = p; });
+                fill(tr, current);
+            });
+            if (!tr.nextElementSibling) addRows(1);
+            renumber();
+        });
+        body.addEventListener('input', renumber);
+        body.addEventListener('change', renumber);
+        body.addEventListener('click', e => {
+            if (!e.target.matches('[data-remove]')) return;
+            e.target.closest('tr').remove();
+            badRows.clear(); // row numbers shifted; the server will check again
+            if (!body.rows.length) addRows(1);
+            renumber();
+        });
+        form.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addRows(+b.dataset.add)));
+        document.getElementById('leads_clear').addEventListener('click', () => {
+            if (![...body.rows].some(filled) || confirm('Clear all rows?')) { body.replaceChildren(); badRows.clear(); addRows(5); }
+        });
+        // Empty rows are sent as blank lines so the server's "Line N" matches row N here.
+        form.addEventListener('submit', e => {
+            const rows = [...body.rows];
+            let last = rows.length;
+            while (last && !filled(rows[last - 1])) last--;
+            if (last === 0) { e.preventDefault(); count.textContent = 'Fill in at least one row.'; count.classList.add('text-red-700'); return; }
+            store.value = rows.slice(0, last).map(tr => filled(tr) ? cols.map(c => cell(tr, c).value.replace(/\t/g, ' ').trim()).join('\t') : '').join('\n');
+        });
     })();
 </script>
 
