@@ -5,6 +5,19 @@
 @section('content')
 <h1 class="mb-4 text-xl font-semibold">Settings</h1>
 
+@if ($departments->isNotEmpty())
+    <form method="GET" class="mb-4 flex items-center gap-2 text-sm">
+        <label for="set_picker" class="font-medium">Emails to edit</label>
+        <select id="set_picker" name="set" onchange="this.form.submit()" class="rounded border border-slate-300 px-2 py-1">
+            <option value="">General</option>
+            @foreach ($departments as $dept)
+                <option value="{{ $dept->id }}" @selected($set?->id === $dept->id)>{{ $dept->name }}{{ $dept->own_emails ? '' : ' (uses General)' }}</option>
+            @endforeach
+        </select>
+        <button class="rounded border border-slate-300 px-2 py-1 hover:bg-slate-100">Show</button>
+    </form>
+@endif
+
 <form method="POST" action="{{ route('settings.update') }}" class="space-y-6">
     @csrf
     @method('PUT')
@@ -16,7 +29,16 @@
     @endif
 
     <section class="rounded-lg border border-slate-200 bg-white p-4">
-        <h2 class="mb-1 font-medium">The three emails</h2>
+        <h2 class="mb-1 font-medium">Emails for {{ $set?->name ?? 'General' }}</h2>
+        <input type="hidden" name="set" value="{{ $set?->id }}">
+        @if ($set)
+            <p class="mb-2 text-sm {{ $setReady ? 'text-emerald-700' : 'text-amber-700' }}">
+                {{ $setReady ? "New {$set->name} leads get these emails." : "Not complete: new {$set->name} leads get the General emails until the subject and all three texts are written." }}
+                @if ($setInUse) Leads already use these emails, so every field is required. @endif
+            </p>
+        @else
+            <p class="mb-2 text-sm text-slate-500">Leads with no department, or whose department has no emails of its own, get these.</p>
+        @endif
         <p class="mb-4 text-sm text-slate-500">You can use <code>@{{name}}</code>, <code>@{{company}}</code> and <code>@{{department}}</code>. "Dear <code>@{{company}} @{{department}}</code> team," becomes "Dear Ocean Line Operations team,", or "Dear Ocean Line team," when the lead has no department. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
 
         @foreach ([1, 2, 3] as $n)
@@ -84,6 +106,8 @@
                     <button class="rounded border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100">Rename</button>
                 </form>
                 <span class="text-xs text-slate-500">{{ $dept->leads_count }} {{ Str::plural('lead', $dept->leads_count) }}</span>
+                <span class="text-xs {{ $dept->own_emails ? 'text-emerald-700' : 'text-slate-500' }}">{{ $dept->own_emails ? 'Own emails' : 'Uses General' }}</span>
+                <a href="{{ route('settings.edit', ['set' => $dept->id]) }}" class="text-xs font-medium text-sky-700 underline">Edit emails</a>
                 @if ($dept->leads_count === 0)
                     <form method="POST" action="{{ route('departments.destroy', $dept) }}">
                         @csrf

@@ -39,6 +39,12 @@ class Lead extends Model
         return $this->belongsTo(Department::class);
     }
 
+    /** The department whose emails this lead gets; null = the General emails. */
+    public function sequenceDepartment(): BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'sequence_department_id');
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class);

@@ -33,12 +33,24 @@ class LeadController extends Controller
 
     public function store(Request $request, ImportLeads $import): RedirectResponse
     {
-        $leads = $import->handle((string) $request->input('leads'))->load('mailbox');
+        $leads = $import->handle((string) $request->input('leads'))->load(['mailbox', 'sequenceDepartment']);
         $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());
         $parts = collect(['Gmail', 'Office', 'Agency'])->filter(fn ($l) => $perMailbox->has($l))->map(fn ($l) => "{$perMailbox[$l]} {$l}");
 
         return redirect()->route('leads.index')
-            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.');
+            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.'.$this->sets($leads));
+    }
+
+    /** " Emails: Operations 5, General 7." when the paste had departments, so a department that fell back to General shows. */
+    private function sets($leads): string
+    {
+        if ($leads->whereNotNull('department_id')->isEmpty()) {
+            return '';
+        }
+        $counts = $leads->countBy(fn ($lead) => $lead->sequenceDepartment?->name ?? 'General')
+            ->sortKeysUsing(fn ($a, $b) => ($a === 'General') <=> ($b === 'General') ?: strcmp($a, $b));
+
+        return ' Emails: '.$counts->map(fn ($n, $name) => "{$name} {$n}")->implode(', ').'.';
     }
 
     public function stop(Lead $lead): RedirectResponse

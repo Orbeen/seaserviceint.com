@@ -125,4 +125,76 @@ class DepartmentSequenceTest extends TestCase
         $this->assertSame(['General subject', 'Re: General subject'], array_map(fn ($m) => $m->subject, $this->office->sent));
         $this->assertStringStartsWith('G2', $this->office->sent[1]->body);
     }
+
+    private function settings(array $over = [])
+    {
+        return $this->put('/settings', $over + [
+            'subject_1' => 'S', 'body_1' => 'B1', 'body_2' => 'B2', 'body_3' => 'B3', 'day_2' => 3, 'day_3' => 6,
+            'limit_office' => 40, 'limit_gmail' => 40, 'limit_agency' => 40,
+        ]);
+    }
+
+    public function test_settings_edits_a_department_set_without_touching_general(): void
+    {
+        $this->get('/settings?set='.$this->ops->id)->assertOk()->assertSee('Emails for Operations');
+
+        $this->settings(['set' => (string) $this->ops->id])->assertRedirect('/settings?set='.$this->ops->id)->assertSessionHasNoErrors();
+
+        $this->assertSame(['B1', 'B2', 'B3'], SequenceStep::forSet($this->ops->id)->orderBy('position')->pluck('body')->all());
+        $this->assertSame([0, 3, 6], SequenceStep::forSet($this->ops->id)->orderBy('position')->pluck('day_offset')->all());
+        $this->assertSame(['G1', 'G2', 'G3'], SequenceStep::forSet(null)->orderBy('position')->pluck('body')->all());
+        $this->assertSame('General subject', SequenceStep::forSet(null)->where('position', 1)->value('subject'));
+        $this->get('/settings')->assertSee('Own emails');
+    }
+
+    public function test_department_set_may_be_left_empty_until_leads_use_it(): void
+    {
+        $this->settings(['set' => (string) $this->ops->id, 'subject_1' => '', 'body_2' => ''])->assertSessionHasNoErrors();
+        $this->assertFalse(SequenceStep::allReady($this->ops->id));
+        $this->get('/settings')->assertSee('Uses General');
+
+        $this->settings(['set' => (string) $this->ops->id])->assertSessionHasNoErrors();
+        $this->paste('a@x.test, Ocean, Operations, office')->assertSessionHasNoErrors();
+        $this->assertSame($this->ops->id, Lead::sole()->sequence_department_id);
+
+        // Now a lead uses it: emptying a field would send it a blank email.
+        $this->settings(['set' => (string) $this->ops->id, 'body_2' => ''])->assertSessionHasErrors('body_2');
+        $this->assertSame('B2', SequenceStep::forSet($this->ops->id)->where('position', 2)->value('body'));
+    }
+
+    public function test_general_set_still_requires_every_field(): void
+    {
+        $this->settings(['body_3' => ''])->assertSessionHasErrors('body_3');
+        $this->assertSame('G3', SequenceStep::forSet(null)->where('position', 3)->value('body'));
+    }
+
+    public function test_an_empty_email_text_is_never_sent(): void
+    {
+        $this->writeSet($this->ops->id, 'Ops', ['O1', 'O2', 'O3']);
+        $this->paste('a@x.test, Ocean, Operations, office')->assertSessionHasNoErrors();
+        SequenceStep::forSet($this->ops->id)->where('position', 1)->update(['body' => '  ']);
+
+        $this->sendAll();
+
+        $this->assertSame([], $this->office->sent);
+        $this->assertSame(\App\Enums\MessageStatus::Failed, Lead::sole()->messages()->where('step', 1)->first()->status);
+    }
+
+    public function test_paste_message_names_the_sets(): void
+    {
+        $this->writeSet($this->ops->id, 'Ops', ['O1', 'O2', 'O3']);
+        Department::create(['name' => 'Crewing']);
+
+        $this->paste("a@x.test, A, Operations, office\nb@x.test, B, Crewing, office\nc@x.test, C, , office")
+            ->assertSessionHas('status', '3 leads added: 3 Office. Emails: Operations 1, General 2.');
+    }
+
+    public function test_deleting_a_department_deletes_its_set(): void
+    {
+        $this->writeSet($this->ops->id, 'Ops', ['O1', 'O2', 'O3']);
+
+        $this->delete('/departments/'.$this->ops->id)->assertRedirect('/settings');
+
+        $this->assertSame(3, SequenceStep::count());
+    }
 }

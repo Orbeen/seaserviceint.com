@@ -230,6 +230,9 @@ class Sender
         $first = $earlier->first();
 
         $step = SequenceStep::forSet($lead->sequence_department_id)->where('position', $message->step)->sole();
+        if (blank($step->body) || ($message->step === 1 && blank($step->subject))) {
+            throw new InvalidArgumentException("Email {$message->step} of this lead's email set is empty. Write it in Settings, then press Retry.");
+        }
         $content = $this->renderer->render($step, $lead, $first?->subject);
 
         $mail = new OutgoingMail(

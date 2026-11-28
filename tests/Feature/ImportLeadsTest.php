@@ -44,7 +44,7 @@ class ImportLeadsTest extends TestCase
     {
         $this->paste("Email\tCompany\tDepartment\tMailbox\nops@ocean.test\tOcean Line\toperations\tOffice\n Buy@Blue.test , Blue Fleet, , \n")
             ->assertRedirect('/leads')->assertSessionHasNoErrors()
-            ->assertSessionHas('status', '2 leads added: 1 Gmail, 1 Office.');
+            ->assertSessionHas('status', '2 leads added: 1 Gmail, 1 Office. Emails: General 2.');
 
         [$ocean, $blue] = Lead::orderBy('id')->get()->all();
         $this->assertSame(['ops@ocean.test', 'Ocean Line', 'Operations', 'office', 'office'],
