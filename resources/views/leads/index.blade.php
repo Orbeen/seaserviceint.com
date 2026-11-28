@@ -61,7 +61,11 @@
                 <td class="px-3 py-2">{{ $lead->mailbox->label() }}</td>
                 <td class="px-3 py-2">{{ $lead->status->label() }}</td>
                 <td class="px-3 py-2">
-                    {{ $lead->messages->where('status.value', 'sent')->count() }} of 3 sent
+                    @if ($lead->status->value === 'manual')
+                        One-off email
+                    @else
+                        {{ $lead->messages->where('status.value', 'sent')->count() }} of 3 sent
+                    @endif
                     @if ($next && $lead->status->value === 'active')
                         <span class="block text-xs text-slate-500">Next: email {{ $next->step }}, {{ $next->due_at->format('j M, H:i') }}</span>
                     @endif

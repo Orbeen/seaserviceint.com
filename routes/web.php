@@ -6,6 +6,7 @@ use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\GmailConnectController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\OneOffEmailController;
 use App\Http\Controllers\ReplyController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\UnsubscribeController;
@@ -35,6 +36,9 @@ Route::middleware('auth')->group(function () {
 
     Route::post('/messages/{message}/retry', [MessageController::class, 'retry'])->name('messages.retry');
     Route::post('/messages/{message}/mark-sent', [MessageController::class, 'markSent'])->name('messages.markSent');
+
+    Route::get('/emails/new', [OneOffEmailController::class, 'create'])->name('emails.create');
+    Route::post('/emails', [OneOffEmailController::class, 'store'])->name('emails.store');
 
     Route::get('/replies', [ReplyController::class, 'index'])->name('replies.index');
     Route::get('/replies/{lead}', [ReplyController::class, 'show'])->name('replies.show');
