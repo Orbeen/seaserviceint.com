@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -47,10 +48,12 @@ class ImportLeads
         }
 
         $connected = Mailbox::all()->filter->isConnected()->keyBy('key');
+        $departments = Department::all()->keyBy(fn ($d) => mb_strtolower($d->name));
+        $own = CreateLead::ownAddresses();
         $rows = $errors = $seen = [];
         foreach ($lines as $i => $line) {
             $n = $i + 1;
-            $problem = $this->check($line, $n, $connected, $seen, $row);
+            $problem = $this->check($line, $n, $connected, $departments, $own, $seen, $row);
             if ($problem !== null) {
                 $errors[] = "Line {$n}: {$problem}";
             } else {
@@ -61,13 +64,13 @@ class ImportLeads
             $this->fail($errors);
         }
 
-        return DB::transaction(fn () => collect($rows)->map(fn ($row) => $this->create->save($row, $this->picker->pick($row['send_choice']))));
+        return DB::transaction(fn () => new EloquentCollection(array_map(fn ($row) => $this->create->save($row, $this->picker->pick($row['send_choice'])), $rows)));
     }
 
     /** @return string|null the problem with this line, or null with $row filled in */
-    private function check(string $line, int $n, Collection $connected, array &$seen, ?array &$row): ?string
+    private function check(string $line, int $n, Collection $connected, Collection $departments, array $own, array &$seen, ?array &$row): ?string
     {
-        $cells = array_map('trim', explode(str_contains($line, "\t") ? "\t" : ',', $line));
+        $cells = array_map(self::cell(...), explode(str_contains($line, "\t") ? "\t" : ',', $line));
         while (count($cells) > 4 && end($cells) === '') {
             array_pop($cells);
         }
@@ -81,13 +84,13 @@ class ImportLeads
         if ($choice === null) {
             return "unknown mailbox '{$mailbox}' (use auto, gmail, office or agency).";
         }
-        $dept = $department === '' ? null : Department::named($department);
+        $dept = $department === '' ? null : $departments->get(mb_strtolower($department));
         if ($department !== '' && $dept === null) {
             return "no department called '{$department}'.";
         }
 
         $data = ['email' => $email, 'company' => $company === '' ? null : $company, 'send_choice' => $choice];
-        $validator = CreateLead::validator($data, companyRequired: true);
+        $validator = CreateLead::validator($data, companyRequired: true, ownAddresses: $own);
         if ($validator->fails()) {
             return $validator->errors()->first();
         }
@@ -103,6 +106,14 @@ class ImportLeads
         $row = $data + ['department_id' => $dept?->id];
 
         return null;
+    }
+
+    /** Trims a cell and undoes the quoting spreadsheets add to cells with quotes in them: "Ocean ""Blue"" Line". */
+    private static function cell(string $cell): string
+    {
+        $cell = trim($cell);
+
+        return strlen($cell) >= 2 && $cell[0] === '"' && $cell[-1] === '"' ? trim(str_replace('""', '"', substr($cell, 1, -1))) : $cell;
     }
 
     private function fail(array $messages): never

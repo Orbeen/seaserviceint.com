@@ -33,7 +33,7 @@ class LeadController extends Controller
 
     public function store(Request $request, ImportLeads $import): RedirectResponse
     {
-        $leads = $import->handle((string) $request->input('leads'));
+        $leads = $import->handle((string) $request->input('leads'))->load('mailbox');
         $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());
         $parts = collect(['Gmail', 'Office', 'Agency'])->filter(fn ($l) => $perMailbox->has($l))->map(fn ($l) => "{$perMailbox[$l]} {$l}");
 

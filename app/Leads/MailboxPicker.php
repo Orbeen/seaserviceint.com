@@ -22,7 +22,8 @@ class MailboxPicker
         if ($connected->isEmpty()) {
             $this->fail();
         }
-        $lastKey = Lead::where('send_choice', 'both')->latest('id')->first()?->mailbox?->key;
+        $lastId = Lead::where('send_choice', 'both')->latest('id')->value('mailbox_id');
+        $lastKey = $connected->firstWhere('id', $lastId)?->key;
         $keys = $connected->keys()->values();
         $last = $keys->search($lastKey);
         if ($last === false) {

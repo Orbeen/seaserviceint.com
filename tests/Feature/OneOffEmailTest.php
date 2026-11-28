@@ -161,4 +161,20 @@ class OneOffEmailTest extends TestCase
         $this->send()->assertSessionHasNoErrors();
         $this->get('/leads')->assertOk()->assertSee('One-off email')->assertDontSee('0 of 3 sent');
     }
+
+    public function test_duplicate_guard_matches_text_with_backslashes_and_percent_signs(): void
+    {
+        $body = "Rates in C:\Shared\rates.xlsx, 100% sure";
+        $this->send(['body' => $body])->assertSessionHasNoErrors();
+        $this->send(['body' => $body])->assertSessionHasErrors(['body' => 'This email was just sent.']);
+        $this->send(['body' => 'Rates'])->assertSessionHasNoErrors(); // a prefix of an earlier text is not a duplicate
+        $this->assertCount(2, $this->office->sent);
+    }
+
+    public function test_a_manual_lead_that_replied_still_shows_as_one_off(): void
+    {
+        $this->send()->assertSessionHasNoErrors();
+        Lead::sole()->update(['status' => LeadStatus::Replied]);
+        $this->get('/leads')->assertOk()->assertSee('One-off email')->assertDontSee('0 of 3 sent');
+    }
 }

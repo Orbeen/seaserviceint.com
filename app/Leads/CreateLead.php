@@ -21,6 +21,8 @@ use Illuminate\Validation\ValidationException;
  */
 class CreateLead
 {
+    private ?\Illuminate\Database\Eloquent\Collection $steps = null;
+
     public function __construct(private MailboxPicker $picker) {}
 
     public const TEMPLATES_MISSING = 'Write the three emails in Settings first.';
@@ -38,10 +40,10 @@ class CreateLead
     }
 
     /** The rules for one lead; `email` must already be trimmed and lowercased. */
-    public static function validator(array $data, bool $companyRequired = false): \Illuminate\Validation\Validator
+    public static function validator(array $data, bool $companyRequired = false, ?array $ownAddresses = null): \Illuminate\Validation\Validator
     {
         $oneLine = 'not_regex:/[\r\n]/';
-        $ownAddresses = Mailbox::pluck('address')->map(fn ($a) => mb_strtolower($a))->all();
+        $ownAddresses ??= self::ownAddresses();
 
         return Validator::make($data, [
             // "filter" too: the mail library refuses addresses PHP's filter refuses (john@gmailcom, user@localhost).
@@ -55,6 +57,12 @@ class CreateLead
             'name.not_regex' => 'The name must be on one line.',
             'company.not_regex' => 'The company must be on one line.',
         ]);
+    }
+
+    /** @return list<string> our mailbox addresses, lowercased */
+    public static function ownAddresses(): array
+    {
+        return Mailbox::pluck('address')->map(fn ($a) => mb_strtolower($a))->all();
     }
 
     /** Saves a validated lead with its three scheduled emails; call inside a transaction. */
@@ -71,7 +79,9 @@ class CreateLead
             'unsubscribe_token' => Str::random(64),
         ]);
 
-        foreach (SequenceStep::orderBy('position')->get() as $step) {
+        // Read once per request: a paste saves up to 1000 leads with the same steps.
+        $this->steps ??= SequenceStep::orderBy('position')->get();
+        foreach ($this->steps as $step) {
             $lead->messages()->create([
                 'mailbox_id' => $mailbox->id,
                 'direction' => 'out',

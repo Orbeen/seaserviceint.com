@@ -145,4 +145,22 @@ none@x.test, Grey")->assertSessionHasNoErrors();
         $this->get('/leads?department=none&status=replied')->assertOk()->assertDontSee('none@x.test');
         $this->get('/leads')->assertOk()->assertSee('ops@x.test')->assertSee('buy@x.test')->assertSee('none@x.test');
     }
+
+    public function test_cells_the_spreadsheet_wrapped_in_quotes_are_unquoted(): void
+    {
+        $this->paste("a@x.test\t\"Ocean \"\"Blue\"\" Line\"\t\"Operations\"\tauto")->assertSessionHasNoErrors();
+        $lead = Lead::sole();
+        $this->assertSame('Ocean "Blue" Line', $lead->company);
+        $this->assertSame('Operations', $lead->department->name);
+    }
+
+    public function test_a_long_paste_needs_few_queries_per_line(): void
+    {
+        $text = implode("\n", array_map(fn ($i) => "l{$i}@x.test\tX\tOperations\tauto", range(1, 50)));
+        \DB::enableQueryLog();
+        $this->paste($text)->assertSessionHasNoErrors();
+        $this->assertSame(50, Lead::count());
+        // 4 inserts per lead (lead + 3 emails) plus the rotation lookups; was about 9 per line before.
+        $this->assertLessThan(50 * 8, count(\DB::getQueryLog()));
+    }
 }

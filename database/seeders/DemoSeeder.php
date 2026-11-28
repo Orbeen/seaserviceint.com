@@ -28,9 +28,9 @@ class DemoSeeder extends Seeder
         User::updateOrCreate(['email' => 'demo@seaservint.test'], ['name' => 'demo', 'password' => 'demo-password-local']);
         Mailbox::where('key', 'gmail')->sole()->update(['secret' => 'fake-local-token', 'last_synced_at' => now()]);
 
-        SequenceStep::where('position', 1)->update(['subject' => 'Shipping partner for {{company}}?', 'body' => "Hi {{name}},\n\nWe help companies like {{company}} move cargo between Chittagong and Singapore.\nWould a short call next week make sense?\n\nBest regards,\nSeaserv"]);
-        SequenceStep::where('position', 2)->update(['body' => "Hi {{name}},\n\nJust checking you saw my note below."]);
-        SequenceStep::where('position', 3)->update(['body' => "Hi {{name}},\n\nLast note from me. Reply any time if the timing is better later."]);
+        SequenceStep::where('position', 1)->update(['subject' => 'Shipping partner for {{company}}?', 'body' => "Dear {{company}} {{department}} team,\n\nWe help companies like {{company}} move cargo between Chittagong and Singapore.\nWould a short call next week make sense?\n\nBest regards,\nSeaserv"]);
+        SequenceStep::where('position', 2)->update(['body' => "Dear {{company}} {{department}} team,\n\nJust checking you saw my note below."]);
+        SequenceStep::where('position', 3)->update(['body' => "Dear {{company}} {{department}} team,\n\nLast note from me. Reply any time if the timing is better later."]);
 
         $gmail = Mailbox::where('key', 'gmail')->sole();
         $make = function (string $email, string $name, string $company, LeadStatus $status) use ($gmail) {

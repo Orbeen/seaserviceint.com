@@ -32,6 +32,11 @@ class OneOffEmail
 {
     private const DUPLICATE_SECONDS = 60;
 
+    private static function fullBody(string $body, Lead $lead): string
+    {
+        return rtrim($body)."\n\n--\nTo stop these emails: ".route('unsubscribe', $lead->unsubscribe_token);
+    }
+
     /**
      * @param  array{mailbox?: mixed, to?: mixed, company?: mixed, department_id?: mixed, subject?: mixed, body?: mixed}  $data
      *
@@ -66,7 +71,7 @@ class OneOffEmail
             throw ValidationException::withMessages(['to' => "{$lead->email} has {$lead->status->value}; no more emails go there."]);
         }
         if ($lead && $lead->messages()->where('direction', 'out')->whereNull('step')
-            ->where('subject', $v['subject'])->where('body', 'like', $v['body'].'%')
+            ->where('subject', $v['subject'])->where('body', self::fullBody($v['body'], $lead))
             ->where('created_at', '>=', now()->subSeconds(self::DUPLICATE_SECONDS))->exists()) {
             throw ValidationException::withMessages(['body' => 'This email was just sent.']);
         }
@@ -90,7 +95,7 @@ class OneOffEmail
             $mail = new OutgoingMail(
                 to: $lead->email,
                 subject: $v['subject'],
-                body: rtrim($v['body'])."\n\n--\nTo stop these emails: ".$unsubscribe,
+                body: self::fullBody($v['body'], $lead),
                 messageId: '<'.Str::uuid()->toString().'@seaservint.com>',
                 unsubscribeUrl: $unsubscribe,
             );

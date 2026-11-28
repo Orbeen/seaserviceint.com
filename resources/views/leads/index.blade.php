@@ -61,7 +61,7 @@
                 <td class="px-3 py-2">{{ $lead->mailbox->label() }}</td>
                 <td class="px-3 py-2">{{ $lead->status->label() }}</td>
                 <td class="px-3 py-2">
-                    @if ($lead->status->value === 'manual')
+                    @if ($lead->messages->isEmpty()) {{-- made by New email: no sequence --}}
                         One-off email
                     @else
                         {{ $lead->messages->where('status.value', 'sent')->count() }} of 3 sent
