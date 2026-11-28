@@ -132,4 +132,17 @@ class ImportLeadsTest extends TestCase
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         app(CreateLead::class)->handle(['email' => 'a@x.test', 'name' => "Rahim\r\nBcc: x@evil.test", 'send_choice' => 'office']);
     }
+
+    public function test_leads_page_filters_by_department(): void
+    {
+        $this->paste("ops@x.test, Ocean, Operations
+buy@x.test, Blue, Purchasing
+none@x.test, Grey")->assertSessionHasNoErrors();
+        $ops = Department::named('operations');
+
+        $this->get('/leads?department='.$ops->id)->assertOk()->assertSee('ops@x.test')->assertDontSee('buy@x.test')->assertDontSee('none@x.test');
+        $this->get('/leads?department=none')->assertOk()->assertSee('none@x.test')->assertDontSee('ops@x.test')->assertDontSee('buy@x.test');
+        $this->get('/leads?department=none&status=replied')->assertOk()->assertDontSee('none@x.test');
+        $this->get('/leads')->assertOk()->assertSee('ops@x.test')->assertSee('buy@x.test')->assertSee('none@x.test');
+    }
 }

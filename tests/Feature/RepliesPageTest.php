@@ -222,4 +222,17 @@ class RepliesPageTest extends TestCase
         $this->post("/replies/{$lead->id}", ['body' => 'Hi'])->assertSessionHasErrors('body');
         $this->assertCount(1, $this->office->sent);
     }
+
+    public function test_replies_page_filters_by_department(): void
+    {
+        $dept = \App\Models\Department::create(['name' => 'Operations']);
+        $ops = $this->leadWithFirstEmail('ops@example.com');
+        $ops->update(['department_id' => $dept->id]);
+        $other = $this->leadWithFirstEmail('other@example.com');
+        $this->reply($ops);
+        $this->reply($other);
+
+        $this->get('/replies?department='.$dept->id)->assertOk()->assertSee('ops@example.com')->assertDontSee('other@example.com')->assertSee('Operations');
+        $this->get('/replies?department=none')->assertOk()->assertSee('other@example.com')->assertDontSee('ops@example.com');
+    }
 }

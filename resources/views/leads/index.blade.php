@@ -33,10 +33,12 @@
     </form>
 </section>
 
+@include('partials.department-filter')
+
 <nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
-    <a href="{{ route('leads.index') }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>
+    <a href="{{ route('leads.index', array_filter(['department' => request('department')])) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>
     @foreach (\App\Enums\LeadStatus::cases() as $case)
-        <a href="{{ route('leads.index', ['status' => $case->value]) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => $status === $case, 'bg-white border border-slate-200' => $status !== $case])>{{ $case->label() }}</a>
+        <a href="{{ route('leads.index', array_filter(['status' => $case->value, 'department' => request('department')])) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => $status === $case, 'bg-white border border-slate-200' => $status !== $case])>{{ $case->label() }}</a>
     @endforeach
 </nav>
 

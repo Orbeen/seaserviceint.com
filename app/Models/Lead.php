@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,6 +22,16 @@ class Lead extends Model
     public function mailbox(): BelongsTo
     {
         return $this->belongsTo(Mailbox::class);
+    }
+
+    /** The department filter on Leads and Replies: a department id, "none", or anything else for all. */
+    public function scopeInDepartment(Builder $query, mixed $department): void
+    {
+        if ($department === 'none') {
+            $query->whereNull('department_id');
+        } elseif (is_string($department) && ctype_digit($department)) {
+            $query->where('department_id', (int) $department);
+        }
     }
 
     public function department(): BelongsTo

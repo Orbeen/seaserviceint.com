@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\LeadStatus;
 use App\Leads\ImportLeads;
+use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use Illuminate\Http\RedirectResponse;
@@ -20,11 +21,13 @@ class LeadController extends Controller
         return view('leads.index', [
             'leads' => Lead::with(['mailbox', 'department', 'messages' => fn ($q) => $q->whereNotNull('step')->orderBy('step')])
                 ->when($status, fn ($q) => $q->where('status', $status->value))
+                ->inDepartment($request->query('department'))
                 ->latest('id')
                 ->paginate(50)
                 ->withQueryString(),
             'mailboxes' => Mailbox::orderBy('key')->get(),
             'status' => $status,
+            'departments' => Department::orderBy('name')->get(),
         ]);
     }
 
