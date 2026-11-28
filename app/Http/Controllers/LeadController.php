@@ -3,11 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Enums\LeadStatus;
-use App\Leads\CreateLead;
+use App\Leads\ImportLeads;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class LeadController extends Controller
@@ -17,7 +18,7 @@ class LeadController extends Controller
         $status = LeadStatus::tryFrom((string) $request->query('status'));
 
         return view('leads.index', [
-            'leads' => Lead::with(['mailbox', 'messages' => fn ($q) => $q->whereNotNull('step')->orderBy('step')])
+            'leads' => Lead::with(['mailbox', 'department', 'messages' => fn ($q) => $q->whereNotNull('step')->orderBy('step')])
                 ->when($status, fn ($q) => $q->where('status', $status->value))
                 ->latest('id')
                 ->paginate(50)
@@ -27,12 +28,14 @@ class LeadController extends Controller
         ]);
     }
 
-    public function store(Request $request, CreateLead $create): RedirectResponse
+    public function store(Request $request, ImportLeads $import): RedirectResponse
     {
-        $lead = $create->handle($request->only('email', 'name', 'company', 'send_choice'));
+        $leads = $import->handle((string) $request->input('leads'));
+        $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());
+        $parts = collect(['Gmail', 'Office', 'Agency'])->filter(fn ($l) => $perMailbox->has($l))->map(fn ($l) => "{$perMailbox[$l]} {$l}");
 
         return redirect()->route('leads.index')
-            ->with('status', "Lead added. The first email goes from {$lead->mailbox->label()} within a few minutes.");
+            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.');
     }
 
     public function stop(Lead $lead): RedirectResponse

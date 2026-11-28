@@ -38,7 +38,9 @@ class LeadTest extends TestCase
 
     private function addLead(array $data = [])
     {
-        return $this->post('/leads', $data + ['email' => 'buyer@example.com', 'name' => 'Rahim', 'company' => 'Acme', 'send_choice' => 'both']);
+        $data += ['email' => 'buyer@example.com', 'company' => 'Acme', 'send_choice' => 'both'];
+
+        return $this->post('/leads', ['leads' => "{$data['email']}	{$data['company']}		".($data['send_choice'] === 'both' ? 'auto' : $data['send_choice'])]);
     }
 
     public function test_mailboxes_and_steps_are_seeded(): void
@@ -135,7 +137,7 @@ class LeadTest extends TestCase
         config(['mailboxes.office.password' => 'secret']);
         $this->writeTemplates();
 
-        $this->addLead(['send_choice' => 'gmail'])->assertSessionHasErrors(['send_choice' => 'That mailbox is not connected yet.']);
+        $this->addLead(['send_choice' => 'gmail'])->assertSessionHasErrors(['leads' => 'Line 1: the Gmail mailbox is not connected.']);
         $this->assertSame(0, Lead::count());
     }
 
@@ -143,7 +145,7 @@ class LeadTest extends TestCase
     {
         $this->writeTemplates();
 
-        $this->addLead()->assertSessionHasErrors('send_choice');
+        $this->addLead()->assertSessionHasErrors(['leads' => 'Line 1: no mailbox is connected.']);
         $this->assertSame(0, Lead::count());
     }
 
@@ -153,7 +155,7 @@ class LeadTest extends TestCase
         $this->writeTemplates();
         $this->addLead();
 
-        $this->addLead(['email' => ' Buyer@Example.COM '])->assertSessionHasErrors(['email' => 'This email is already a lead.']);
+        $this->addLead(['email' => ' Buyer@Example.COM '])->assertSessionHasErrors(['leads' => 'Line 1: This email is already a lead.']);
         $this->assertSame(1, Lead::count());
     }
 
@@ -163,7 +165,7 @@ class LeadTest extends TestCase
         $this->writeTemplates();
 
         foreach (['john@gmailcom', 'user@localhost', '"a b"@example.com'] as $bad) {
-            $this->addLead(['email' => $bad])->assertSessionHasErrors('email');
+            $this->addLead(['email' => $bad])->assertSessionHasErrors('leads');
         }
         $this->assertSame(0, Lead::count());
     }
@@ -173,18 +175,8 @@ class LeadTest extends TestCase
         $this->connectBoth();
         $this->writeTemplates();
 
-        $this->addLead(['email' => 'Office@Seaservint.com'])->assertSessionHasErrors('email');
-        $this->addLead(['email' => 'seaservint@gmail.com'])->assertSessionHasErrors('email');
-        $this->assertSame(0, Lead::count());
-    }
-
-    public function test_name_with_line_break_is_rejected(): void
-    {
-        $this->connectBoth();
-        $this->writeTemplates();
-
-        $this->addLead(['name' => "Rahim\r\nBcc: x@evil.test"])->assertSessionHasErrors('name');
-        $this->addLead(['company' => "Acme\nLtd"])->assertSessionHasErrors('company');
+        $this->addLead(['email' => 'Office@Seaservint.com'])->assertSessionHasErrors('leads');
+        $this->addLead(['email' => 'seaservint@gmail.com'])->assertSessionHasErrors('leads');
         $this->assertSame(0, Lead::count());
     }
 
@@ -194,7 +186,7 @@ class LeadTest extends TestCase
         SequenceStep::where('position', 1)->update(['subject' => 'Hi', 'body' => 'One']);
         SequenceStep::where('position', 2)->update(['body' => 'Two']);
 
-        $this->addLead()->assertSessionHasErrors(['email' => 'Write the three emails in Settings first.']);
+        $this->addLead()->assertSessionHasErrors(['leads' => 'Write the three emails in Settings first.']);
         $this->assertSame(0, Lead::count());
     }
 
@@ -202,7 +194,7 @@ class LeadTest extends TestCase
     {
         $this->connectBoth();
         $this->writeTemplates();
-        $this->addLead(['name' => '<script>alert(1)</script>']);
+        $this->addLead(['company' => '<script>alert(1)</script>']);
 
         $this->get('/leads')->assertOk()
             ->assertSee('buyer@example.com')

@@ -1,0 +1,135 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Leads\CreateLead;
+use App\Models\Department;
+use App\Models\Lead;
+use App\Models\Mailbox;
+use App\Models\SequenceStep;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+class ImportLeadsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->actingAs(User::factory()->create());
+        $this->travelTo(Carbon::parse('2026-12-01 10:00', 'Asia/Dhaka'));
+        config(['mailboxes.office.password' => 'secret', 'mailboxes.agency.password' => 'secret']);
+        Mailbox::where('key', 'gmail')->update(['secret' => encrypt('refresh-token', false)]);
+        SequenceStep::where('position', 1)->update(['subject' => 'Hi', 'body' => 'One']);
+        SequenceStep::where('position', 2)->update(['body' => 'Two']);
+        SequenceStep::where('position', 3)->update(['body' => 'Three']);
+        Department::create(['name' => 'Operations']);
+        Department::create(['name' => 'Purchasing']);
+    }
+
+    private function paste(string $text)
+    {
+        return $this->post('/leads', ['leads' => $text]);
+    }
+
+    private function keys(): array
+    {
+        return Lead::orderBy('id')->with('mailbox')->get()->map(fn ($l) => $l->mailbox->key)->all();
+    }
+
+    public function test_tab_and_comma_lines_are_added_with_department_and_mailbox(): void
+    {
+        $this->paste("Email\tCompany\tDepartment\tMailbox\nops@ocean.test\tOcean Line\toperations\tOffice\n Buy@Blue.test , Blue Fleet, , \n")
+            ->assertRedirect('/leads')->assertSessionHasNoErrors()
+            ->assertSessionHas('status', '2 leads added: 1 Gmail, 1 Office.');
+
+        [$ocean, $blue] = Lead::orderBy('id')->get()->all();
+        $this->assertSame(['ops@ocean.test', 'Ocean Line', 'Operations', 'office', 'office'],
+            [$ocean->email, $ocean->company, $ocean->department->name, $ocean->send_choice, $ocean->mailbox->key]);
+        $this->assertSame(['buy@blue.test', 'Blue Fleet', null, 'both', 'gmail'],
+            [$blue->email, $blue->company, $blue->department_id, $blue->send_choice, $blue->mailbox->key]);
+        $this->assertSame(3, $ocean->messages()->count());
+    }
+
+    public function test_auto_lines_take_turns_and_continue_the_rotation(): void
+    {
+        $this->paste('first@x.test, X')->assertSessionHasNoErrors();
+        $this->paste("a@x.test, X, , auto\nb@x.test, X, , AGENCY\nc@x.test, X\nd@x.test, X")->assertSessionHasNoErrors();
+
+        // Turn order is key order (agency, gmail, office): after gmail comes office, then agency, then gmail.
+        $this->assertSame(['gmail', 'office', 'agency', 'agency', 'gmail'], $this->keys());
+    }
+
+    public function test_any_bad_line_saves_nothing_and_lists_every_problem(): void
+    {
+        $text = "ok@x.test, X\nbad@x.test, X, Opertions\nnocompany@x.test\nOK@X.test, X\nnot-an-email, X\nz@x.test, X, , fax";
+
+        $this->from('/leads')->paste($text)->assertRedirect('/leads')->assertSessionHasErrors('leads');
+
+        $errors = session('errors')->get('leads');
+        $this->assertSame("Line 2: no department called 'Opertions'.", $errors[0]);
+        $this->assertStringStartsWith('Line 3: ', $errors[1]);
+        $this->assertSame('Line 4: the same email is on line 1.', $errors[2]);
+        $this->assertStringStartsWith('Line 5: ', $errors[3]);
+        $this->assertSame("Line 6: unknown mailbox 'fax' (use auto, gmail, office or agency).", $errors[4]);
+        $this->assertCount(5, $errors);
+        $this->assertSame(0, Lead::count());
+        $this->assertSame($text, session()->getOldInput('leads'));
+    }
+
+    public function test_too_many_columns_is_an_error_but_trailing_empty_cells_are_fine(): void
+    {
+        $this->paste("a@x.test, Ocean Line, Inc., Operations, office\n")->assertSessionHasErrors('leads');
+        $this->assertStringStartsWith('Line 1: too many columns.', session('errors')->first('leads'));
+
+        $this->paste("a@x.test\tOcean Line\tOperations\toffice\t\t")->assertSessionHasNoErrors();
+        $this->assertSame(1, Lead::count());
+    }
+
+    public function test_named_mailbox_not_connected_is_an_error(): void
+    {
+        config(['mailboxes.agency.password' => null]);
+
+        $this->paste('a@x.test, X, , agency')->assertSessionHasErrors(['leads' => 'Line 1: the Agency mailbox is not connected.']);
+        $this->assertSame(0, Lead::count());
+    }
+
+    public function test_existing_lead_and_own_mailbox_addresses_are_errors(): void
+    {
+        $this->paste('a@x.test, X')->assertSessionHasNoErrors();
+
+        $this->paste("A@x.test, X\noffice@seaservint.com, X")->assertSessionHasErrors('leads');
+        $this->assertSame(['Line 1: This email is already a lead.', 'Line 2: This is one of our own mailboxes.'], session('errors')->get('leads'));
+        $this->assertSame(1, Lead::count());
+    }
+
+    public function test_more_than_1000_lines_is_refused(): void
+    {
+        $text = implode("\n", array_map(fn ($i) => "l{$i}@x.test, X", range(1, 1001)));
+
+        $this->paste($text)->assertSessionHasErrors(['leads' => 'At most 1000 leads at a time. This paste has 1001.']);
+        $this->assertSame(0, Lead::count());
+    }
+
+    public function test_empty_paste_is_refused(): void
+    {
+        $this->paste(" \n\n")->assertSessionHasErrors(['leads' => 'Paste at least one lead.']);
+    }
+
+    public function test_templates_must_be_written_first(): void
+    {
+        SequenceStep::where('position', 3)->update(['body' => '']);
+
+        $this->paste('a@x.test, X')->assertSessionHasErrors(['leads' => 'Write the three emails in Settings first.']);
+        $this->assertSame(0, Lead::count());
+    }
+
+    public function test_create_lead_still_rejects_a_name_with_a_line_break(): void
+    {
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(CreateLead::class)->handle(['email' => 'a@x.test', 'name' => "Rahim\r\nBcc: x@evil.test", 'send_choice' => 'office']);
+    }
+}

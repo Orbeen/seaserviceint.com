@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Leads;
+
+use App\Models\Department;
+use App\Models\Lead;
+use App\Models\Mailbox;
+use App\Models\SequenceStep;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * The paste box on the Leads page: one lead per line, "email, company, department, mailbox",
+ * tab or comma separated (as Excel and Sheets paste). All lines are checked first and every
+ * problem is reported with its line number; nothing is saved unless every line is good.
+ */
+class ImportLeads
+{
+    public const MAX_LINES = 1000;
+
+    private const MAILBOXES = ['' => 'both', 'auto' => 'both', 'gmail' => 'gmail', 'office' => 'office', 'agency' => 'agency'];
+
+    public function __construct(private CreateLead $create, private MailboxPicker $picker) {}
+
+    /**
+     * @return Collection<int, Lead>
+     *
+     * @throws ValidationException with one message per bad line under "leads"
+     */
+    public function handle(string $text): Collection
+    {
+        if (! SequenceStep::allReady()) {
+            $this->fail([CreateLead::TEMPLATES_MISSING]);
+        }
+
+        $lines = array_filter(preg_split('/\r\n|\r|\n/', $text), fn ($line) => trim($line) !== '');
+        $first = array_key_first($lines);
+        if ($first !== null && mb_strtolower(trim(preg_split('/[\t,]/', $lines[$first])[0])) === 'email') {
+            unset($lines[$first]);
+        }
+        if ($lines === []) {
+            $this->fail(['Paste at least one lead.']);
+        }
+        if (count($lines) > self::MAX_LINES) {
+            $this->fail(['At most '.self::MAX_LINES.' leads at a time. This paste has '.count($lines).'.']);
+        }
+
+        $connected = Mailbox::all()->filter->isConnected()->keyBy('key');
+        $rows = $errors = $seen = [];
+        foreach ($lines as $i => $line) {
+            $n = $i + 1;
+            $problem = $this->check($line, $n, $connected, $seen, $row);
+            if ($problem !== null) {
+                $errors[] = "Line {$n}: {$problem}";
+            } else {
+                $rows[] = $row;
+            }
+        }
+        if ($errors !== []) {
+            $this->fail($errors);
+        }
+
+        return DB::transaction(fn () => collect($rows)->map(fn ($row) => $this->create->save($row, $this->picker->pick($row['send_choice']))));
+    }
+
+    /** @return string|null the problem with this line, or null with $row filled in */
+    private function check(string $line, int $n, Collection $connected, array &$seen, ?array &$row): ?string
+    {
+        $cells = array_map('trim', explode(str_contains($line, "\t") ? "\t" : ',', $line));
+        while (count($cells) > 4 && end($cells) === '') {
+            array_pop($cells);
+        }
+        if (count($cells) > 4) {
+            return 'too many columns. A comma in a company name? Paste straight from the spreadsheet (it uses tabs).';
+        }
+        [$email, $company, $department, $mailbox] = array_pad($cells, 4, '');
+        $email = mb_strtolower($email);
+
+        $choice = self::MAILBOXES[mb_strtolower($mailbox)] ?? null;
+        if ($choice === null) {
+            return "unknown mailbox '{$mailbox}' (use auto, gmail, office or agency).";
+        }
+        $dept = $department === '' ? null : Department::named($department);
+        if ($department !== '' && $dept === null) {
+            return "no department called '{$department}'.";
+        }
+
+        $data = ['email' => $email, 'company' => $company === '' ? null : $company, 'send_choice' => $choice];
+        $validator = CreateLead::validator($data, companyRequired: true);
+        if ($validator->fails()) {
+            return $validator->errors()->first();
+        }
+        if (isset($seen[$email])) {
+            return "the same email is on line {$seen[$email]}.";
+        }
+        $seen[$email] = $n;
+
+        if ($choice === 'both' ? $connected->isEmpty() : ! $connected->has($choice)) {
+            return $choice === 'both' ? 'no mailbox is connected.' : 'the '.ucfirst($choice).' mailbox is not connected.';
+        }
+
+        $row = $data + ['department_id' => $dept?->id];
+
+        return null;
+    }
+
+    private function fail(array $messages): never
+    {
+        throw ValidationException::withMessages(['leads' => $messages]);
+    }
+}
