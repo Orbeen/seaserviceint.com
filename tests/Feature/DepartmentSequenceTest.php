@@ -94,4 +94,35 @@ class DepartmentSequenceTest extends TestCase
         $this->assertTrue(SequenceStep::allReady());
         $this->assertTrue(SequenceStep::allReady($this->ops->id));
     }
+
+    public function test_department_set_text_and_gaps_are_used(): void
+    {
+        $this->writeSet($this->ops->id, 'Ops for {{company}}', ['O1', 'O2', 'O3'], [3, 6]);
+        $this->paste('a@x.test, Ocean, Operations, office')->assertSessionHasNoErrors();
+
+        $this->sendAll();
+        $this->assertSame('Ops for Ocean', $this->office->sent[0]->subject);
+        $this->assertStringStartsWith('O1', $this->office->sent[0]->body);
+        $this->assertSame('2026-12-04', Lead::sole()->messages()->where('step', 2)->value('due_at')->format('Y-m-d'));
+
+        $this->travelTo(Carbon::parse('2026-12-04 10:05', 'Asia/Dhaka'));
+        $this->sendAll();
+        $this->assertSame('Re: Ops for Ocean', $this->office->sent[1]->subject);
+        $this->assertStringStartsWith('O2', $this->office->sent[1]->body);
+        $this->assertSame('2026-12-07', Lead::sole()->messages()->where('step', 3)->value('due_at')->format('Y-m-d'));
+    }
+
+    public function test_follow_ups_use_the_set_chosen_at_add(): void
+    {
+        $this->paste('a@x.test, Ocean, Operations, office')->assertSessionHasNoErrors();
+        $this->sendAll();
+        // The Operations set is written after the lead started on General.
+        $this->writeSet($this->ops->id, 'Ops subject', ['O1', 'O2', 'O3']);
+
+        $this->travelTo(Carbon::parse('2026-12-03 10:05', 'Asia/Dhaka'));
+        $this->sendAll();
+
+        $this->assertSame(['General subject', 'Re: General subject'], array_map(fn ($m) => $m->subject, $this->office->sent));
+        $this->assertStringStartsWith('G2', $this->office->sent[1]->body);
+    }
 }

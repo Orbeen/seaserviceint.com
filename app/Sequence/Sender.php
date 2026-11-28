@@ -144,7 +144,8 @@ class Sender
             return;
         }
 
-        $offsets = SequenceStep::pluck('day_offset', 'position');
+        $set = Lead::whereKey($message->lead_id)->value('sequence_department_id');
+        $offsets = SequenceStep::forSet($set)->pluck('day_offset', 'position');
         $firstSentAt = Message::where('lead_id', $message->lead_id)->where('step', 1)->value('sent_at');
         $fromFirst = Carbon::parse($firstSentAt ?? $message->sent_at)->addDays($offsets[$next->step]);
         $fromThis = $message->sent_at->copy()->addDays($offsets[$next->step] - $offsets[$message->step]);
@@ -228,7 +229,8 @@ class Sender
             ->get();
         $first = $earlier->first();
 
-        $content = $this->renderer->render(SequenceStep::where('position', $message->step)->sole(), $lead, $first?->subject);
+        $step = SequenceStep::forSet($lead->sequence_department_id)->where('position', $message->step)->sole();
+        $content = $this->renderer->render($step, $lead, $first?->subject);
 
         $mail = new OutgoingMail(
             to: $lead->email,
