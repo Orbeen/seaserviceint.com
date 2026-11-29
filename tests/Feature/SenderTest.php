@@ -85,7 +85,11 @@ class SenderTest extends TestCase
     public function test_body_ends_with_unsubscribe_link(): void
     {
         $out = app(Renderer::class)->render(SequenceStep::where('position', 2)->sole(), new Lead(['unsubscribe_token' => 'tok123']), 'X');
-        $this->assertStringEndsWith('To stop these emails: '.route('unsubscribe', 'tok123'), $out['body']);
+        $this->assertStringEndsWith("
+
+--
+If you would prefer not to receive further emails from us, simply reply \"STOP\".", $out['body']);
+        $this->assertStringNotContainsString('tok123', $out['body']); // the link lives in the List-Unsubscribe header
     }
 
     public function test_first_email_goes_on_next_run(): void

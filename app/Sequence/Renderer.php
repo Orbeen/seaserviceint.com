@@ -12,6 +12,12 @@ use App\Models\SequenceStep;
  */
 class Renderer
 {
+    /**
+     * Ends every first-contact email. The unsubscribe link itself goes in the List-Unsubscribe
+     * header (mail apps show their own button); a "STOP" reply unsubscribes (ReplyProcessor).
+     */
+    public const FOOTER = "\n\n--\nIf you would prefer not to receive further emails from us, simply reply \"STOP\".";
+
     /** @return array{subject: string, body: string} */
     public function render(SequenceStep $step, Lead $lead, ?string $firstSubject): array
     {
@@ -34,7 +40,7 @@ class Renderer
             : 'Re: '.$firstSubject;
 
         $body = rtrim($fill((string) $step->body))
-            ."\n\n--\nTo stop these emails: ".route('unsubscribe', $lead->unsubscribe_token);
+            .self::FOOTER;
 
         return ['subject' => $subject, 'body' => $body];
     }

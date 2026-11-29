@@ -153,6 +153,22 @@ class ReplyTest extends TestCase
         $this->assertSame(1, Message::where('direction', 'in')->count());
     }
 
+    public function test_a_stop_reply_unsubscribes_the_lead(): void
+    {
+        foreach (['STOP', 'stop.', "  Unsubscribe\n\nOn Mon, Seaserv wrote:\n> Dear team", 'Please remove me'] as $i => $body) {
+            $this->lead->update(['status' => LeadStatus::Active]);
+            $this->process($this->mail(['remoteId' => "stop-{$i}", 'messageId' => "<stop{$i}@example.com>", 'body' => $body]));
+            $this->assertSame(LeadStatus::Unsubscribed, $this->lead->fresh()->status, $body);
+        }
+    }
+
+    public function test_a_reply_that_only_mentions_stop_is_a_normal_reply(): void
+    {
+        $this->process($this->mail(['body' => "Please don't stop, send the PDA for MV Star."]));
+
+        $this->assertSame(LeadStatus::Replied, $this->lead->fresh()->status);
+    }
+
     public function test_out_of_office_is_stored_but_sequence_continues(): void
     {
         $stored = $this->process($this->mail(['isAutoReply' => true, 'body' => 'I am away until Monday.']));

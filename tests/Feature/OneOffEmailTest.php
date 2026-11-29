@@ -70,7 +70,7 @@ class OneOffEmailTest extends TestCase
         $this->assertCount(1, $this->office->sent);
         $mail = $this->office->sent[0];
         $this->assertSame('captain@ocean.test', $mail->to);
-        $this->assertStringStartsWith("Dear Ocean Line team,\n\nQuote attached.\n\n--\nTo stop these emails: ", $mail->body);
+        $this->assertSame("Dear Ocean Line team,\n\nQuote attached.\n\n--\nIf you would prefer not to receive further emails from us, simply reply \"STOP\".", $mail->body);
         $this->assertSame(route('unsubscribe', $lead->unsubscribe_token), $mail->unsubscribeUrl);
     }
 

@@ -120,8 +120,17 @@ class ReplyProcessor
             return;
         }
         if (! $mail->isAutoReply) {
-            $lead->halt(LeadStatus::Replied);
+            $lead->halt(self::asksToStop($mail->body) ? LeadStatus::Unsubscribed : LeadStatus::Replied);
         }
+    }
+
+    /** The footer asks people to reply "STOP": a first line that is only a stop word means unsubscribe. */
+    public static function asksToStop(string $body): bool
+    {
+        $first = strtok(ltrim($body), "\n") ?: '';
+        $words = trim(mb_strtolower(preg_replace('/[^\pL\s]+/u', ' ', $first)));
+
+        return in_array(preg_replace('/\s+/', ' ', $words), ['stop', 'unsubscribe', 'remove', 'remove me', 'please remove me', 'please stop', 'stop please', 'unsubscribe me', 'please unsubscribe me'], true);
     }
 
     /** "Rahim <Rahim@Example.com>" → "rahim@example.com" */

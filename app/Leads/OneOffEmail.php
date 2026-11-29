@@ -34,7 +34,7 @@ class OneOffEmail
 
     private static function fullBody(string $body, Lead $lead): string
     {
-        return rtrim($body)."\n\n--\nTo stop these emails: ".route('unsubscribe', $lead->unsubscribe_token);
+        return rtrim($body).\App\Sequence\Renderer::FOOTER;
     }
 
     /**
