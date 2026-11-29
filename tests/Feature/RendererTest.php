@@ -14,11 +14,12 @@ class RendererTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function body(?string $company, ?string $department, string $template): string
+    private function body(?string $company, ?string $department, string $template, ?string $name = null, ?string $vessel = null, bool $subject = false): string
     {
-        SequenceStep::where('position', 1)->update(['subject' => 'Hi', 'body' => $template]);
+        SequenceStep::where('position', 1)->update(['subject' => $subject ? $template : 'Hi', 'body' => $template]);
         $lead = Lead::create([
             'email' => 'x'.random_int(1, 1_000_000).'@example.com', 'company' => $company, 'send_choice' => 'office',
+            'name' => $name, 'vessel' => $vessel,
             'mailbox_id' => Mailbox::where('key', 'office')->value('id'), 'unsubscribe_token' => bin2hex(random_bytes(32)),
             'department_id' => $department ? Department::firstOrCreate(['name' => $department])->id : null,
         ]);
@@ -41,5 +42,26 @@ class RendererTest extends TestCase
     {
         $this->assertSame('For: Purchasing.', $this->body('Acme', 'Purchasing', 'For: {{department}}.'));
         $this->assertSame('For: .', $this->body('Acme', null, 'For: {{department}}.'));
+    }
+
+    public function test_optional_parts_drop_out_when_their_value_is_missing(): void
+    {
+        $subject = '[[{{vessel}}, ]][[K/att: {{name}}, ]]OPA appointment at Chittagong.';
+
+        $this->assertSame('MV Star, K/att: Mr. Lee, OPA appointment at Chittagong.', $this->body('Ocean', null, $subject, 'Mr. Lee', 'MV Star', subject: true));
+        $this->assertSame('MV Star, OPA appointment at Chittagong.', $this->body('Ocean', null, $subject, null, 'MV Star', subject: true));
+        $this->assertSame('OPA appointment at Chittagong.', $this->body('Ocean', null, $subject, subject: true));
+    }
+
+    public function test_recipient_is_the_contact_or_the_team(): void
+    {
+        $this->assertSame('Dear Mr. Lee,', $this->body('Ocean Line', 'Operations', 'Dear {{recipient}},', 'Mr. Lee'));
+        $this->assertSame('Dear Ocean Line Operations team,', $this->body('Ocean Line', 'Operations', 'Dear {{recipient}},'));
+        $this->assertSame('Dear team,', $this->body(null, null, 'Dear {{recipient}},'));
+    }
+
+    public function test_text_with_square_brackets_but_no_placeholder_is_kept(): void
+    {
+        $this->assertSame('See [[note]] and [x]', $this->body('Ocean', null, 'See [[note]] and [x]'));
     }
 }
