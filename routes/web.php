@@ -32,10 +32,13 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
+    Route::get('/leads/{lead}', [LeadController::class, 'show'])->name('leads.show');
     Route::post('/leads/{lead}/stop', [LeadController::class, 'stop'])->name('leads.stop');
 
     Route::post('/messages/{message}/retry', [MessageController::class, 'retry'])->name('messages.retry');
     Route::post('/messages/{message}/mark-sent', [MessageController::class, 'markSent'])->name('messages.markSent');
+    Route::put('/messages/{message}/text', [MessageController::class, 'updateText'])->name('messages.text');
+    Route::delete('/messages/{message}/text', [MessageController::class, 'resetText']);
 
     Route::get('/emails/new', [OneOffEmailController::class, 'create'])->name('emails.create');
     Route::post('/emails', [OneOffEmailController::class, 'store'])->name('emails.store');

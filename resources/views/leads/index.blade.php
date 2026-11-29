@@ -217,7 +217,7 @@
                 && ($m->step === 1 || $lead->messages->firstWhere('step', $m->step - 1)?->status->value === 'sent')))
             @php($problems = $lead->messages->filter(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true)))
             <tr class="border-b border-slate-100 align-top">
-                <td class="px-3 py-2">{{ $lead->email }}</td>
+                <td class="px-3 py-2"><a href="{{ route('leads.show', $lead) }}" class="text-sky-700 underline">{{ $lead->email }}</a><span class="block text-xs text-slate-500">See / edit emails</span></td>
                 <td class="px-3 py-2">{{ $lead->name }}@if ($lead->vessel)<span class="block text-xs text-slate-500">{{ $lead->vessel }}</span>@endif</td>
                 <td class="px-3 py-2">{{ $lead->company }}</td>
                 <td class="px-3 py-2">{{ $lead->department?->name }}</td>

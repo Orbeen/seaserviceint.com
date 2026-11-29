@@ -228,12 +228,7 @@ class Sender
             ->orderBy('step')
             ->get();
         $first = $earlier->first();
-
-        $step = SequenceStep::forSet($lead->sequence_department_id)->where('position', $message->step)->sole();
-        if (blank($step->body) || ($message->step === 1 && blank($step->subject))) {
-            throw new InvalidArgumentException("Email {$message->step} of this lead's email set is empty. Write it in Settings, then press Retry.");
-        }
-        $content = $this->renderer->render($step, $lead, $first?->subject);
+        $content = $this->content($message, $lead, $first?->subject);
 
         $mail = new OutgoingMail(
             to: $lead->email,
@@ -256,6 +251,52 @@ class Sender
         ]);
 
         return $mail;
+    }
+
+    /**
+     * Subject and text of a sequence email: the lead's set, or the text typed for this lead only.
+     *
+     * @return array{subject: string, body: string}
+     */
+    private function content(Message $message, Lead $lead, ?string $firstSubject): array
+    {
+        $step = SequenceStep::forSet($lead->sequence_department_id)->where('position', $message->step)->sole();
+        $ownBody = filled($message->override_body);
+        $ownSubject = $message->step === 1 && filled($message->override_subject);
+        if ((! $ownBody && blank($step->body)) || ($message->step === 1 && ! $ownSubject && blank($step->subject))) {
+            throw new InvalidArgumentException("Email {$message->step} of this lead's email set is empty. Write it in Settings, then press Retry.");
+        }
+        $content = $this->renderer->render($step, $lead, $firstSubject);
+
+        return [
+            'subject' => $ownSubject ? $message->override_subject : $content['subject'],
+            'body' => $ownBody ? rtrim($message->override_body).Renderer::FOOTER : $content['body'],
+        ];
+    }
+
+    /**
+     * What a sequence email says and where it goes, as it was sent or as it would go now.
+     *
+     * @return array{from: string, to: string, subject: string, body: string}
+     */
+    public function preview(Message $message): array
+    {
+        $lead = $message->lead;
+        if (in_array($message->status, [MessageStatus::Sent, MessageStatus::Unknown, MessageStatus::Sending], true) && filled($message->body)) {
+            return ['from' => (string) $message->from_address, 'to' => $lead->email, 'subject' => (string) $message->subject, 'body' => (string) $message->body];
+        }
+        $firstSubject = null;
+        if ($message->step > 1) {
+            $first = $lead->messages()->where('step', 1)->first();
+            $firstSubject = $first ? $this->preview($first)['subject'] : null;
+        }
+        try {
+            $content = $this->content($message, $lead, $firstSubject);
+        } catch (InvalidArgumentException $e) {
+            $content = ['subject' => '', 'body' => $e->getMessage()];
+        }
+
+        return ['from' => $message->mailbox->address, 'to' => $lead->email] + $content;
     }
 
     private function recordSent(Message $message, SentMail $result): void

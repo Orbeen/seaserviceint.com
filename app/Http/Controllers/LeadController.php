@@ -31,6 +31,16 @@ class LeadController extends Controller
         ]);
     }
 
+    /** One lead: where each of its emails goes and what it says, with editing for the ones not sent yet. */
+    public function show(Lead $lead, \App\Sequence\Sender $sender): View
+    {
+        $lead->load(['mailbox', 'department', 'sequenceDepartment']);
+        $emails = $lead->messages()->with(['mailbox', 'lead'])->whereNotNull('step')->orderBy('step')->get()
+            ->map(fn ($m) => ['message' => $m, 'preview' => $sender->preview($m)]);
+
+        return view('leads.show', ['lead' => $lead, 'emails' => $emails]);
+    }
+
     public function store(Request $request, ImportLeads $import): RedirectResponse
     {
         $leads = $import->handle((string) $request->input('leads'))->load(['mailbox', 'sequenceDepartment']);
