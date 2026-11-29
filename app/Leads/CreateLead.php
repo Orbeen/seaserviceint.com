@@ -54,12 +54,14 @@ class CreateLead
             'email' => ['required', 'email:rfc,filter', 'max:255', Rule::unique('leads', 'email'), Rule::notIn($ownAddresses)],
             'name' => ['nullable', 'string', 'max:100', $oneLine],
             'company' => [$companyRequired ? 'required' : 'nullable', 'string', 'max:150', $oneLine],
+            'vessel' => ['nullable', 'string', 'max:150', $oneLine],
             'send_choice' => ['required', Rule::in(['office', 'agency', 'gmail', 'both'])],
         ], [
             'email.unique' => 'This email is already a lead.',
             'email.not_in' => 'This is one of our own mailboxes.',
             'name.not_regex' => 'The name must be on one line.',
             'company.not_regex' => 'The company must be on one line.',
+            'vessel.not_regex' => 'The vessel name must be on one line.',
         ]);
     }
 
@@ -84,6 +86,7 @@ class CreateLead
             'email' => $valid['email'],
             'name' => $valid['name'] ?? null,
             'company' => $valid['company'] ?? null,
+            'vessel' => $valid['vessel'] ?? null,
             'department_id' => $departmentId,
             'sequence_department_id' => $set,
             'send_choice' => $valid['send_choice'],

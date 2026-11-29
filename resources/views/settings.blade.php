@@ -39,7 +39,8 @@
         @else
             <p class="mb-2 text-sm text-slate-500">Leads with no department, or whose department has no emails of its own, get these.</p>
         @endif
-        <p class="mb-4 text-sm text-slate-500">You can use <code>@{{name}}</code>, <code>@{{company}}</code> and <code>@{{department}}</code>. "Dear <code>@{{company}} @{{department}}</code> team," becomes "Dear Ocean Line Operations team,", or "Dear Ocean Line team," when the lead has no department. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
+        <p class="mb-4 text-sm text-slate-500">You can use <code>@{{recipient}}</code> (the contact person, or "Ocean Line Operations team"), <code>@{{name}}</code>, <code>@{{company}}</code>, <code>@{{department}}</code> and <code>@{{vessel}}</code>.
+            Put a part in double square brackets to leave it out when its value is missing: <code>[[@{{vessel}}, ]]</code>. "Dear <code>@{{company}} @{{department}}</code> team," becomes "Dear Ocean Line Operations team,", or "Dear Ocean Line team," when the lead has no department. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
 
         @foreach ([1, 2, 3] as $n)
             <fieldset class="mb-5">
@@ -103,7 +104,14 @@
                     <label for="dept_{{ $dept->id }}" class="sr-only">Name of {{ $dept->name }}</label>
                     <input id="dept_{{ $dept->id }}" name="name" value="{{ $dept->name }}" maxlength="60" required
                            class="w-48 rounded border border-slate-300 px-2 py-1 text-sm">
-                    <button class="rounded border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100">Rename</button>
+                    <label for="dept_mb_{{ $dept->id }}" class="text-xs text-slate-500">Sends from</label>
+                    <select id="dept_mb_{{ $dept->id }}" name="mailbox" class="rounded border border-slate-300 px-2 py-1 text-sm">
+                        <option value="">Takes turns</option>
+                        @foreach ($mailboxes as $mb)
+                            <option value="{{ $mb->key }}" @selected($dept->mailbox_id === $mb->id)>{{ $mb->label() }}</option>
+                        @endforeach
+                    </select>
+                    <button class="rounded border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100">Save</button>
                 </form>
                 <span class="text-xs text-slate-500">{{ $dept->leads_count }} {{ Str::plural('lead', $dept->leads_count) }}</span>
                 <span class="text-xs {{ $dept->own_emails ? 'text-emerald-700' : 'text-slate-500' }}">{{ $dept->own_emails ? 'Own emails' : 'Uses General' }}</span>

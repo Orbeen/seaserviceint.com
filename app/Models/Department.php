@@ -10,6 +10,12 @@ class Department extends Model
 {
     protected $guarded = ['id'];
 
+    /** Where "Auto" leads of this department are sent from; null = take turns. */
+    public function mailbox(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Mailbox::class);
+    }
+
     public function leads(): HasMany
     {
         return $this->hasMany(Lead::class);

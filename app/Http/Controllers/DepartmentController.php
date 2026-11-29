@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Department;
+use App\Models\Mailbox;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -12,16 +13,16 @@ class DepartmentController extends Controller
 {
     public function store(Request $request): RedirectResponse
     {
-        Department::create(['name' => $this->validName($request)]);
+        Department::create(['name' => $this->validName($request), 'mailbox_id' => $this->validMailbox($request)]);
 
         return redirect()->route('settings.edit')->with('status', 'Department added.');
     }
 
     public function update(Request $request, Department $department): RedirectResponse
     {
-        $department->update(['name' => $this->validName($request, $department)]);
+        $department->update(['name' => $this->validName($request, $department), 'mailbox_id' => $this->validMailbox($request)]);
 
-        return redirect()->route('settings.edit')->with('status', 'Department renamed.');
+        return redirect()->route('settings.edit')->with('status', 'Department saved.');
     }
 
     public function destroy(Department $department): RedirectResponse
@@ -32,6 +33,14 @@ class DepartmentController extends Controller
         $department->delete();
 
         return redirect()->route('settings.edit')->with('status', 'Department deleted.');
+    }
+
+    /** The "Sends from" choice: a mailbox key, or empty for take turns. */
+    private function validMailbox(Request $request): ?int
+    {
+        $key = $request->validate(['mailbox' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Mailbox::pluck('key')->all())]])['mailbox'] ?? null;
+
+        return $key ? Mailbox::where('key', $key)->value('id') : null;
     }
 
     private function validName(Request $request, ?Department $self = null): string

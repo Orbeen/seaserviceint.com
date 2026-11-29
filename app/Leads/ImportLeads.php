@@ -48,7 +48,7 @@ class ImportLeads
         }
 
         $connected = Mailbox::all()->filter->isConnected()->keyBy('key');
-        $departments = Department::all()->keyBy(fn ($d) => mb_strtolower($d->name));
+        $departments = Department::with('mailbox')->get()->keyBy(fn ($d) => mb_strtolower($d->name));
         $own = CreateLead::ownAddresses();
         $rows = $errors = $seen = [];
         foreach ($lines as $i => $line) {
@@ -71,13 +71,14 @@ class ImportLeads
     private function check(string $line, int $n, Collection $connected, Collection $departments, array $own, array &$seen, ?array &$row): ?string
     {
         $cells = array_map(self::cell(...), explode(str_contains($line, "\t") ? "\t" : ',', $line));
-        while (count($cells) > 4 && end($cells) === '') {
+        while (count($cells) > 6 && end($cells) === '') {
             array_pop($cells);
         }
-        if (count($cells) > 4) {
+        if (count($cells) > 6) {
             return 'too many columns. A comma in a company name? Paste straight from the spreadsheet (it uses tabs).';
         }
-        [$email, $company, $department, $mailbox] = array_pad($cells, 4, '');
+        // The grid sends this order; contact and vessel came later, so they are last.
+        [$email, $company, $department, $mailbox, $name, $vessel] = array_pad($cells, 6, '');
         $email = mb_strtolower($email);
 
         $choice = self::MAILBOXES[mb_strtolower($mailbox)] ?? null;
@@ -89,7 +90,15 @@ class ImportLeads
             return "no department called '{$department}'.";
         }
 
-        $data = ['email' => $email, 'company' => $company === '' ? null : $company, 'send_choice' => $choice];
+        // Auto follows the department's own mailbox when it has one (its emails are signed for that mailbox).
+        $own_mailbox = $choice === 'both' && $dept?->mailbox_id ? $connected->firstWhere('id', $dept->mailbox_id) : null;
+        if ($choice === 'both' && $dept?->mailbox_id && $own_mailbox === null) {
+            return 'the '.$dept->mailbox->label()." mailbox (set for {$dept->name}) is not connected.";
+        }
+        $choice = $own_mailbox?->key ?? $choice;
+
+        $data = ['email' => $email, 'company' => $company === '' ? null : $company, 'send_choice' => $choice,
+            'name' => $name === '' ? null : $name, 'vessel' => $vessel === '' ? null : $vessel];
         $validator = CreateLead::validator($data, companyRequired: true, ownAddresses: $own);
         if ($validator->fails()) {
             return $validator->errors()->first();

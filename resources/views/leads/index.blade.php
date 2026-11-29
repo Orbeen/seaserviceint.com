@@ -23,7 +23,7 @@
     <form method="POST" action="{{ route('leads.store') }}" id="leads_form">
         @csrf
         <p class="mb-2 text-sm text-slate-600">
-            Type one lead per row, or copy rows from Excel or Google Sheets (email, company, department, mailbox) and paste them into any <strong>Email</strong> cell: the rows fill in by themselves.
+            Type one lead per row, or copy rows from Excel or Google Sheets in this column order (email, company, contact person, vessel name, department, send from) and paste them into any <strong>Email</strong> cell: the rows fill in by themselves.
             @if ($departments->isEmpty())
                 <a href="{{ route('settings.edit') }}" class="text-sky-700 underline">Add departments in Settings</a> to choose them here.
             @endif
@@ -39,7 +39,9 @@
                         <th class="w-10 border-b border-r border-slate-300 px-2 py-1.5 text-center font-medium">#</th>
                         <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Email <span class="text-red-600">*</span></th>
                         <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Company <span class="text-red-600">*</span></th>
-                        <th class="w-48 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Department</th>
+                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Contact person</th>
+                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Vessel name</th>
+                        <th class="w-44 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Department</th>
                         <th class="w-44 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Send from</th>
                         <th class="w-10 border-b border-slate-300"><span class="sr-only">Remove</span></th>
                     </tr>
@@ -53,6 +55,8 @@
                 <td class="border-b border-r border-slate-200 bg-slate-50 px-2 text-center text-xs text-slate-500" data-n></td>
                 <td class="border-b border-r border-slate-200 p-0"><input data-col="email" type="text" inputmode="email" spellcheck="false" aria-label="Email" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
                 <td class="border-b border-r border-slate-200 p-0"><input data-col="company" type="text" maxlength="150" aria-label="Company" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
+                <td class="border-b border-r border-slate-200 p-0"><input data-col="name" type="text" maxlength="100" aria-label="Contact person" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
+                <td class="border-b border-r border-slate-200 p-0"><input data-col="vessel" type="text" maxlength="150" aria-label="Vessel name" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
                 <td class="border-b border-r border-slate-200 p-0">
                     <select data-col="department" aria-label="Department" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600">
                         <option value="">—</option>
@@ -63,7 +67,7 @@
                 </td>
                 <td class="border-b border-r border-slate-200 p-0">
                     <select data-col="mailbox" aria-label="Send from" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600">
-                        <option value="auto">Auto (takes turns)</option>
+                        <option value="auto">Auto</option>
                         @foreach ($mailboxes as $mb)
                             <option value="{{ $mb->key }}">{{ $mb->label() }}{{ $mb->isConnected() ? '' : ' (not connected)' }}</option>
                         @endforeach
@@ -93,7 +97,7 @@
 
         <div class="flex flex-wrap items-center gap-3">
             <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Add leads and start emails</button>
-            <span class="text-xs text-slate-500">Up to {{ \App\Leads\ImportLeads::MAX_LINES }} rows. All rows are checked first; if one has a problem, none are added.</span>
+            <span class="text-xs text-slate-500">Auto = the department's own mailbox (set in Settings), otherwise takes turns. Up to {{ \App\Leads\ImportLeads::MAX_LINES }} rows. All rows are checked first; if one has a problem, none are added.</span>
         </div>
     </form>
 </section>
@@ -103,7 +107,8 @@
         const form = document.getElementById('leads_form'), store = document.getElementById('leads');
         const body = document.querySelector('#leads_grid tbody'), tpl = document.getElementById('lead_row');
         const count = document.getElementById('leads_count');
-        const cols = ['email', 'company', 'department', 'mailbox'];
+        const cols = ['email', 'company', 'name', 'vessel', 'department', 'mailbox']; // as on screen and in a pasted spreadsheet
+        const wire = ['email', 'company', 'department', 'mailbox', 'name', 'vessel']; // as the server reads a line
         const badRows = new Set([...document.querySelectorAll('#leads_errors li')]
             .map(li => (li.textContent.match(/^Row (\d+):/) || [])[1]).filter(Boolean).map(Number));
 
@@ -114,7 +119,7 @@
             if (opt || t === '') { sel.value = opt ? opt.value : sel.options[0].value; return; }
             sel.add(new Option(`⚠ ${t}`, t)); sel.value = t;
         };
-        const fill = (tr, values) => cols.forEach((col, i) => {
+        const fill = (tr, values, order = cols) => order.forEach((col, i) => {
             const v = (values[i] ?? '').replace(/^"(.*)"$/s, '$1').replace(/""/g, '"').trim();
             const el = cell(tr, col);
             el.tagName === 'SELECT' ? setSelect(el, col === 'mailbox' && v === '' ? 'auto' : v) : (el.value = v);
@@ -145,7 +150,7 @@
         // Rows from an earlier, refused submit come back in the same places, so "Row 4" still points at row 4.
         const old = store.value.split(/\r\n|\r|\n/);
         while (old.length && old[old.length - 1].trim() === '') old.pop();
-        old.forEach(line => fill(addRows(1)[0], line.split(line.includes('\t') ? '\t' : ',')));
+        old.forEach(line => fill(addRows(1)[0], line.split(line.includes('\t') ? '\t' : ','), wire));
         addRows(Math.max(5 - body.rows.length, 1));
 
         body.addEventListener('paste', e => {
@@ -186,7 +191,7 @@
             let last = rows.length;
             while (last && !filled(rows[last - 1])) last--;
             if (last === 0) { e.preventDefault(); count.textContent = 'Fill in at least one row.'; count.classList.add('text-red-700'); return; }
-            store.value = rows.slice(0, last).map(tr => filled(tr) ? cols.map(c => cell(tr, c).value.replace(/\t/g, ' ').trim()).join('\t') : '').join('\n');
+            store.value = rows.slice(0, last).map(tr => filled(tr) ? wire.map(c => cell(tr, c).value.replace(/\t/g, ' ').trim()).join('\t') : '').join('\n');
         });
     })();
 </script>
@@ -203,7 +208,7 @@
 <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
     <table class="w-full text-left text-sm">
         <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-            <tr><th class="px-3 py-2">Email</th><th class="px-3 py-2">Name</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">Department</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Emails</th><th class="px-3 py-2">Added</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
+            <tr><th class="px-3 py-2">Email</th><th class="px-3 py-2">Contact / vessel</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">Department</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Emails</th><th class="px-3 py-2">Added</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
         @forelse ($leads as $lead)
@@ -213,7 +218,7 @@
             @php($problems = $lead->messages->filter(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true)))
             <tr class="border-b border-slate-100 align-top">
                 <td class="px-3 py-2">{{ $lead->email }}</td>
-                <td class="px-3 py-2">{{ $lead->name }}</td>
+                <td class="px-3 py-2">{{ $lead->name }}@if ($lead->vessel)<span class="block text-xs text-slate-500">{{ $lead->vessel }}</span>@endif</td>
                 <td class="px-3 py-2">{{ $lead->company }}</td>
                 <td class="px-3 py-2">{{ $lead->department?->name }}</td>
                 <td class="px-3 py-2">{{ $lead->mailbox->label() }}</td>

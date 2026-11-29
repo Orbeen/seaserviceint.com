@@ -82,7 +82,7 @@ class ImportLeadsTest extends TestCase
 
     public function test_too_many_columns_is_an_error_but_trailing_empty_cells_are_fine(): void
     {
-        $this->paste("a@x.test, Ocean Line, Inc., Operations, office\n")->assertSessionHasErrors('leads');
+        $this->paste("a@x.test, Ocean Line, Inc., Operations, office, Mr. Lee, MV Star\n")->assertSessionHasErrors('leads');
         $this->assertStringStartsWith('Line 1: too many columns.', session('errors')->first('leads'));
 
         $this->paste("a@x.test\tOcean Line\tOperations\toffice\t\t")->assertSessionHasNoErrors();
@@ -162,5 +162,45 @@ none@x.test, Grey")->assertSessionHasNoErrors();
         $this->assertSame(50, Lead::count());
         // 4 inserts per lead (lead + 3 emails) plus the rotation lookups; was about 9 per line before.
         $this->assertLessThan(50 * 8, count(\DB::getQueryLog()));
+    }
+
+    public function test_contact_and_vessel_columns_are_saved(): void
+    {
+        $this->paste("a@x.test\tOcean Line\tOperations\toffice\tMr. Lee\tMV Star\nb@x.test, Blue")->assertSessionHasNoErrors();
+
+        [$a, $b] = Lead::orderBy('id')->get()->all();
+        $this->assertSame(['Mr. Lee', 'MV Star'], [$a->name, $a->vessel]);
+        $this->assertSame([null, null], [$b->name, $b->vessel]);
+    }
+
+    public function test_auto_uses_the_departments_own_mailbox(): void
+    {
+        Department::named('operations')->update(['mailbox_id' => Mailbox::where('key', 'agency')->value('id')]);
+
+        $this->paste("a@x.test, A, Operations\nb@x.test, B, Operations, gmail\nc@x.test, C")->assertSessionHasNoErrors();
+
+        $this->assertSame(['agency', 'gmail', 'gmail'], $this->keys());
+        $this->assertSame(['agency', 'gmail', 'both'], Lead::orderBy('id')->pluck('send_choice')->all());
+    }
+
+    public function test_departments_mailbox_not_connected_is_an_error(): void
+    {
+        config(['mailboxes.agency.password' => null]);
+        Department::named('operations')->update(['mailbox_id' => Mailbox::where('key', 'agency')->value('id')]);
+
+        $this->paste('a@x.test, A, Operations')->assertSessionHasErrors(['leads' => 'Line 1: the Agency mailbox (set for Operations) is not connected.']);
+    }
+
+    public function test_department_mailbox_is_chosen_in_settings(): void
+    {
+        $ops = Department::named('operations');
+
+        $this->put("/departments/{$ops->id}", ['name' => 'Operations', 'mailbox' => 'agency'])->assertSessionHasNoErrors();
+        $this->assertSame('agency', $ops->fresh()->mailbox->key);
+
+        $this->put("/departments/{$ops->id}", ['name' => 'Operations', 'mailbox' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($ops->fresh()->mailbox_id);
+
+        $this->put("/departments/{$ops->id}", ['name' => 'Operations', 'mailbox' => 'fax'])->assertSessionHasErrors('mailbox');
     }
 }
