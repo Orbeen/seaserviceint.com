@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\GmailConnectController;
+use App\Http\Controllers\InboxController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\OneOffEmailController;
@@ -43,6 +44,10 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/emails/new', [OneOffEmailController::class, 'create'])->name('emails.create');
     Route::post('/emails', [OneOffEmailController::class, 'store'])->name('emails.store');
+
+    Route::get('/inbox', [InboxController::class, 'home'])->name('inbox');
+    Route::get('/inbox/{mailbox}', [InboxController::class, 'index'])->name('inbox.index');
+    Route::get('/inbox/{mailbox}/read/{id}', [InboxController::class, 'show'])->name('inbox.show');
 
     Route::get('/replies', [ReplyController::class, 'index'])->name('replies.index');
     Route::get('/replies/{lead}', [ReplyController::class, 'show'])->name('replies.show');

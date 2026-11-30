@@ -12,7 +12,7 @@
     <header class="border-b border-slate-200 bg-white">
         <nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm">
             <span class="mr-2 font-semibold text-slate-900">Seaserv Mailer</span>
-            @foreach (['/' => 'Dashboard', '/leads' => 'Leads', '/emails/new' => 'New email', '/replies' => 'Replies', '/settings' => 'Settings'] as $path => $label)
+            @foreach (['/' => 'Dashboard', '/leads' => 'Leads', '/emails/new' => 'New email', '/replies' => 'Replies', '/inbox' => 'Inbox', '/settings' => 'Settings'] as $path => $label)
                 @php($active = $path === '/' ? request()->is('/') : request()->is(ltrim($path, '/').'*'))
                 <a href="{{ url($path) }}" @class(['font-medium text-sky-700' => $active, 'text-slate-600 hover:text-slate-900' => ! $active]) @if ($active) aria-current="page" @endif>{{ $label }}</a>
             @endforeach

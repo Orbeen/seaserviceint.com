@@ -57,6 +57,32 @@ class FakeTransport implements MailTransport
         return new FetchResult($mails, 'cursor-'.$this->fetchCount);
     }
 
+    /** @var array{mails: list<array>, next: ?string} */
+    public array $inboxPage = ['mails' => [], 'next' => null];
+
+    /** @var array<string, array> */
+    public array $inboxMessages = [];
+
+    public ?Throwable $inboxError = null;
+
+    public function inbox(Mailbox $mailbox, ?string $page): array
+    {
+        if ($this->inboxError) {
+            throw $this->inboxError;
+        }
+
+        return $this->inboxPage;
+    }
+
+    public function inboxMessage(Mailbox $mailbox, string $id): ?array
+    {
+        if ($this->inboxError) {
+            throw $this->inboxError;
+        }
+
+        return $this->inboxMessages[$id] ?? null;
+    }
+
     public ?Throwable $testError = null;
 
     public function test(Mailbox $mailbox): void

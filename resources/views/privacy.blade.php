@@ -9,8 +9,9 @@
         business emails from our own mailboxes (seaservint@gmail.com, office@seaservint.com, agency@seaservint.com) to
         contacts we add, and shows us their replies.</p>
     <p><strong>Gmail access.</strong> With the owner's permission, the tool uses the Gmail API to send email from
-        seaservint@gmail.com and to read incoming mail in that mailbox only to find replies, bounces and automatic
-        answers to emails it sent. It stores the replies it matches; other mail is not kept. Gmail data is not sold,
+        seaservint@gmail.com, to read incoming mail in that mailbox to find replies, bounces and automatic
+        answers to emails it sent, and to show the inbox to our signed-in staff on request. It stores the replies it
+        matches; other mail is only displayed when opened and is not kept. Gmail data is not sold,
         not shared with anyone, not used for advertising and not used to train AI models. The sign-in token is stored
         encrypted on our server. The owner can remove access at any time in their Google Account
         (Security, Third-party connections).</p>

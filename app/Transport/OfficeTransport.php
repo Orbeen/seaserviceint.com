@@ -147,6 +147,75 @@ class OfficeTransport implements MailTransport
         }
     }
 
+    private const INBOX_PAGE = 25;
+
+    public function inbox(Mailbox $mailbox, ?string $page): array
+    {
+        $page = max(1, (int) $page);
+
+        return $this->withInbox($mailbox, function ($inbox) use ($page) {
+            $query = $inbox->messages()->leaveUnread()->withHeaders()->setFetchOrderDesc();
+            $total = $query->count();
+            $mails = $query->limit(self::INBOX_PAGE, $page)->get()
+                ->sortByDesc(fn (MessageInterface $m) => $m->uid())
+                ->take(self::INBOX_PAGE)
+                ->map(fn (MessageInterface $m) => [
+                    'id' => (string) $m->uid(),
+                    'from' => self::address($m->from()),
+                    'subject' => (string) $m->subject(),
+                    'date' => $m->date() ? CarbonImmutable::instance($m->date())->setTimezone(config('app.timezone')) : null,
+                ])->values()->all();
+
+            return ['mails' => $mails, 'next' => $page * self::INBOX_PAGE < $total ? (string) ($page + 1) : null];
+        });
+    }
+
+    public function inboxMessage(Mailbox $mailbox, string $id): ?array
+    {
+        if (! ctype_digit($id)) {
+            return null;
+        }
+
+        return $this->withInbox($mailbox, function ($inbox) use ($id) {
+            $m = $inbox->messages()->leaveUnread()->withHeaders()->withBody()->find((int) $id);
+            if ($m === null) {
+                return null;
+            }
+            $text = $m->text();
+
+            return [
+                'from' => self::address($m->from()),
+                'to' => implode(', ', array_map(self::address(...), $m->to())),
+                'subject' => (string) $m->subject(),
+                'date' => $m->date() ? CarbonImmutable::instance($m->date())->setTimezone(config('app.timezone')) : null,
+                'body' => filled($text) ? $text : MailText::fromHtml((string) $m->html()),
+            ];
+        });
+    }
+
+    /** "Rahim <rahim@ocean.test>", or just the address when there is no name. */
+    private static function address(?\DirectoryTree\ImapEngine\Address $a): string
+    {
+        return $a === null ? '' : (filled($a->name()) ? "{$a->name()} <{$a->email()}>" : $a->email());
+    }
+
+    private function withInbox(Mailbox $mailbox, Closure $work): mixed
+    {
+        $imap = null;
+        try {
+            $imap = ($this->imap)($mailbox->key);
+
+            return $work($imap->inbox());
+        } catch (Throwable $e) {
+            throw new RuntimeException($this->clean('IMAP: '.$e->getMessage()));
+        } finally {
+            try {
+                $imap?->disconnect();
+            } catch (Throwable) {
+            }
+        }
+    }
+
     private function toIncoming(string $path, int $validity, MessageInterface $m): IncomingMail
     {
         $from = $m->from()?->email() ?? '';

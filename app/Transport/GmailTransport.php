@@ -121,6 +121,65 @@ class GmailTransport implements MailTransport
         }
     }
 
+    public function inbox(Mailbox $mailbox, ?string $page): array
+    {
+        try {
+            $token = $this->auth->accessToken($mailbox);
+            $list = $this->get($token, '/messages', array_filter(['labelIds' => 'INBOX', 'maxResults' => 25, 'pageToken' => $page]));
+            $mails = [];
+            foreach ($list['messages'] ?? [] as $item) {
+                $m = $this->get($token, '/messages/'.rawurlencode((string) $item['id']), ['format' => 'metadata', 'metadataHeaders' => ['From', 'Subject']]);
+                $h = $this->headers($m);
+                $mails[] = ['id' => (string) $m['id'], 'from' => $h['from'] ?? '', 'subject' => $h['subject'] ?? '', 'date' => $this->date($m)];
+            }
+        } catch (Throwable $e) {
+            throw new RuntimeException('Gmail: '.Str::limit($e->getMessage(), 400));
+        }
+
+        return ['mails' => $mails, 'next' => $list['nextPageToken'] ?? null];
+    }
+
+    public function inboxMessage(Mailbox $mailbox, string $id): ?array
+    {
+        if (! preg_match('/^[A-Za-z0-9]{1,64}$/', $id)) {
+            return null;
+        }
+        try {
+            $response = Http::withToken($this->auth->accessToken($mailbox))->timeout(30)
+                ->get(GmailAuth::API.'/messages/'.$id, ['format' => 'full']);
+            if ($response->status() === 404) {
+                return null;
+            }
+            if ($response->failed()) {
+                throw new RuntimeException(GmailAuth::describe($response));
+            }
+            $m = (array) $response->json();
+            $h = $this->headers($m);
+
+            return ['from' => $h['from'] ?? '', 'to' => $h['to'] ?? '', 'subject' => $h['subject'] ?? '', 'date' => $this->date($m), 'body' => $this->toIncoming($m)->body];
+        } catch (Throwable $e) {
+            throw new RuntimeException('Gmail: '.Str::limit($e->getMessage(), 400));
+        }
+    }
+
+    /** @return array<string, string> lowercased header names */
+    private function headers(array $message): array
+    {
+        $headers = [];
+        foreach ($message['payload']['headers'] ?? [] as $header) {
+            $headers[strtolower($header['name'] ?? '')] ??= (string) ($header['value'] ?? '');
+        }
+
+        return $headers;
+    }
+
+    private function date(array $message): ?CarbonImmutable
+    {
+        return isset($message['internalDate'])
+            ? CarbonImmutable::createFromTimestampMs((int) $message['internalDate'])->setTimezone(config('app.timezone'))
+            : null;
+    }
+
     private function realMessageId(string $token, string $id): ?string
     {
         try {
