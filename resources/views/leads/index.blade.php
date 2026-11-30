@@ -196,7 +196,10 @@
     })();
 </script>
 
-@include('partials.department-filter')
+<div class="flex flex-wrap items-start justify-between gap-2">
+    @include('partials.department-filter')
+    <a href="{{ route('leads.export', request()->only('status', 'department')) }}" class="mb-3 rounded border border-slate-300 bg-white px-3 py-1 text-sm hover:bg-slate-100">Export to Excel</a>
+</div>
 
 <nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
     <a href="{{ route('leads.index', array_filter(['department' => request('department')])) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>

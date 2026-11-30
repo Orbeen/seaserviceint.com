@@ -19,16 +19,52 @@ class LeadController extends Controller
         $status = LeadStatus::tryFrom((string) $request->query('status'));
 
         return view('leads.index', [
-            'leads' => Lead::with(['mailbox', 'department', 'messages' => fn ($q) => $q->whereNotNull('step')->orderBy('step')])
-                ->when($status, fn ($q) => $q->where('status', $status->value))
-                ->inDepartment($request->query('department'))
-                ->latest('id')
+            'leads' => $this->filtered($request)
+                ->with(['mailbox', 'department', 'messages' => fn ($q) => $q->whereNotNull('step')->orderBy('step')])
                 ->paginate(50)
                 ->withQueryString(),
             'mailboxes' => Mailbox::orderBy('key')->get(),
             'status' => $status,
             'departments' => Department::orderBy('name')->get(),
         ]);
+    }
+
+    /** The leads the page shows: newest first, with its status and department filters. */
+    private function filtered(Request $request)
+    {
+        $status = LeadStatus::tryFrom((string) $request->query('status'));
+
+        return Lead::query()
+            ->when($status, fn ($q) => $q->where('status', $status->value))
+            ->inDepartment($request->query('department'))
+            ->latest('id');
+    }
+
+    /** The leads on the page (same filters) as a CSV file that Excel opens. */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $leads = $this->filtered($request)->with(['mailbox', 'department', 'messages' => fn ($q) => $q->orderBy('id')]);
+        $time = fn ($t) => $t?->format('Y-m-d H:i') ?? '';
+        // A cell starting like a formula would run when opened in Excel (the text comes from pasted lists and replies).
+        $cell = fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'".$v : (string) $v;
+
+        return response()->streamDownload(function () use ($leads, $time, $cell) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Email', 'Company', 'Contact', 'Vessel', 'Department', 'Send from', 'Status', 'Email 1 sent', 'Email 2 sent', 'Email 3 sent', 'Replied', 'Last reply', 'Added']);
+            $leads->chunk(500, function ($chunk) use ($out, $time, $cell) {
+                foreach ($chunk as $lead) {
+                    $sent = fn (int $step) => $time($lead->messages->first(fn ($m) => $m->step === $step && $m->status->value === 'sent')?->sent_at);
+                    $replies = $lead->messages->filter(fn ($m) => $m->direction === 'in' && ! $m->is_auto);
+                    fputcsv($out, array_map($cell, [
+                        $lead->email, $lead->company, $lead->name, $lead->vessel, $lead->department?->name, $lead->mailbox->address,
+                        $lead->status->label(), $sent(1), $sent(2), $sent(3), $replies->isEmpty() ? 'No' : 'Yes',
+                        strtok(trim((string) $replies->last()?->body), "\n") ?: '', $time($lead->created_at),
+                    ]));
+                }
+            });
+            fclose($out);
+        }, 'leads-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /** One lead: where each of its emails goes and what it says, with editing for the ones not sent yet. */

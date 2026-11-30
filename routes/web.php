@@ -32,6 +32,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
+    Route::get('/leads/export', [LeadController::class, 'export'])->name('leads.export');
     Route::get('/leads/{lead}', [LeadController::class, 'show'])->name('leads.show');
     Route::post('/leads/{lead}/stop', [LeadController::class, 'stop'])->name('leads.stop');
 
