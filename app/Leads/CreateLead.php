@@ -72,7 +72,7 @@ class CreateLead
     }
 
     /** Saves a validated lead with its three scheduled emails; call inside a transaction. */
-    public function save(array $valid, Mailbox $mailbox): Lead
+    public function save(array $valid, Mailbox $mailbox, ?\Carbon\CarbonInterface $start = null): Lead
     {
         $departmentId = $valid['department_id'] ?? null;
         // Read once per request per set: a paste saves up to 1000 leads.
@@ -101,7 +101,7 @@ class CreateLead
                 'direction' => 'out',
                 'step' => $step->position,
                 'status' => MessageStatus::Scheduled,
-                'due_at' => now()->addDays($step->day_offset),
+                'due_at' => ($start ?? now())->copy()->addDays($step->day_offset),
             ]);
         }
 

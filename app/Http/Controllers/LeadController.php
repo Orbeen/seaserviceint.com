@@ -79,12 +79,20 @@ class LeadController extends Controller
 
     public function store(Request $request, ImportLeads $import): RedirectResponse
     {
-        $leads = $import->handle((string) $request->input('leads'))->load(['mailbox', 'sequenceDepartment']);
+        $start = $request->validate(['start_at' => ['nullable', 'date_format:Y-m-d\TH:i', 'after:now', 'before:'.now()->addDays(60)->toDateTimeString()]], [
+            'start_at.after' => 'Pick a start time later than now.',
+            'start_at.before' => 'Pick a start time within the next 60 days.',
+            'start_at.date_format' => 'Pick a date and a time for the start.',
+        ])['start_at'] ?? null;
+        $start = $start ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d\TH:i', $start) : null; // the app's time zone: Bangladesh
+
+        $leads = $import->handle((string) $request->input('leads'), $start)->load(['mailbox', 'sequenceDepartment']);
         $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());
         $parts = collect(['Gmail', 'Office', 'Agency'])->filter(fn ($l) => $perMailbox->has($l))->map(fn ($l) => "{$perMailbox[$l]} {$l}");
 
         return redirect()->route('leads.index')
-            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.'.$this->sets($leads));
+            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.'.$this->sets($leads)
+                .($start ? ' The first email goes from '.$start->format('j M, H:i').'.' : ''));
     }
 
     /** " Emails: Operations 5, General 7." when the paste had departments, so a department that fell back to General shows. */

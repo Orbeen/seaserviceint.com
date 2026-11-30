@@ -203,4 +203,31 @@ none@x.test, Grey")->assertSessionHasNoErrors();
 
         $this->put("/departments/{$ops->id}", ['name' => 'Operations', 'mailbox' => 'fax'])->assertSessionHasErrors('mailbox');
     }
+
+    public function test_a_list_can_start_at_a_chosen_time(): void
+    {
+        $this->post('/leads', ['leads' => 'a@x.test, A, , office', 'start_at' => '2026-12-01T18:30'])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', '1 lead added: 1 Office. The first email goes from 1 Dec, 18:30.');
+
+        $due = Lead::sole()->messages()->orderBy('step')->pluck('due_at')->map->format('Y-m-d H:i')->all();
+        $this->assertSame(['2026-12-01 18:30', '2026-12-03 18:30', '2026-12-05 18:30'], $due);
+
+        $office = new \Tests\Support\FakeTransport;
+        $this->app->instance(\App\Transport\OfficeTransport::class, $office);
+        app(\App\Sequence\Sender::class)->run();
+        $this->assertSame([], $office->sent); // 10:00 is before 18:30
+
+        $this->travelTo(Carbon::parse('2026-12-01 18:31', 'Asia/Dhaka'));
+        app(\App\Sequence\Sender::class)->run();
+        $this->assertCount(1, $office->sent);
+    }
+
+    public function test_start_time_must_be_in_the_future_and_within_60_days(): void
+    {
+        $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => '2026-12-01T09:00'])->assertSessionHasErrors('start_at');
+        $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => '2027-03-01T09:00'])->assertSessionHasErrors('start_at');
+        $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => 'tomorrow evening'])->assertSessionHasErrors('start_at');
+        $this->assertSame(0, Lead::count());
+    }
 }

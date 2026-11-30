@@ -29,7 +29,8 @@ class ImportLeads
      *
      * @throws ValidationException with one message per bad line under "leads"
      */
-    public function handle(string $text): Collection
+    /** $startAt: when the first emails may go (null = now); follow-ups count from when each first email really went. */
+    public function handle(string $text, ?\Carbon\CarbonInterface $startAt = null): Collection
     {
         if (! SequenceStep::allReady()) {
             $this->fail([CreateLead::TEMPLATES_MISSING]);
@@ -64,7 +65,7 @@ class ImportLeads
             $this->fail($errors);
         }
 
-        return DB::transaction(fn () => new EloquentCollection(array_map(fn ($row) => $this->create->save($row, $this->picker->pick($row['send_choice'])), $rows)));
+        return DB::transaction(fn () => new EloquentCollection(array_map(fn ($row) => $this->create->save($row, $this->picker->pick($row['send_choice']), $startAt), $rows)));
     }
 
     /** @return string|null the problem with this line, or null with $row filled in */

@@ -96,6 +96,12 @@
         @endif
 
         <div class="flex flex-wrap items-center gap-3">
+            <label class="flex items-center gap-2 text-sm">
+                <span>First email</span>
+                <input type="datetime-local" name="start_at" value="{{ old('start_at') }}" min="{{ now()->format('Y-m-d\TH:i') }}"
+                       class="rounded border border-slate-300 px-2 py-1.5 text-sm" aria-describedby="start_at_help">
+            </label>
+            <span id="start_at_help" class="text-xs text-slate-500">Bangladesh time. Leave empty to start now.</span>
             <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Add leads and start emails</button>
             <span class="text-xs text-slate-500">Auto = the department's own mailbox (set in Settings), otherwise takes turns. Up to {{ \App\Leads\ImportLeads::MAX_LINES }} rows. All rows are checked first; if one has a problem, none are added.</span>
         </div>
