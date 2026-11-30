@@ -82,7 +82,7 @@
                         <p class="mb-2 text-xs text-slate-500">Password is set in the server's .env file (OFFICE_PASSWORD).</p>
                     @endif
                     <label for="limit_{{ $mb->key }}" class="mb-1 block text-sm">Sequence emails per day</label>
-                    <input id="limit_{{ $mb->key }}" name="limit_{{ $mb->key }}" type="number" min="1" max="200" required
+                    <input id="limit_{{ $mb->key }}" name="limit_{{ $mb->key }}" type="number" min="1" max="50" required
                            value="{{ old('limit_'.$mb->key, $mb->daily_limit) }}" class="w-24 rounded border border-slate-300 px-3 py-2">
                 </div>
             @endforeach

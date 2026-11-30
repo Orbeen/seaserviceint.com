@@ -51,7 +51,7 @@ class SettingsController extends Controller
             'body_3' => [$text, 'string', 'max:20000'],
             'day_2' => ['required', 'integer', 'min:1', 'max:59'],
             'day_3' => ['required', 'integer', 'gt:day_2', 'max:60'],
-        ] + Mailbox::pluck('key')->mapWithKeys(fn ($key) => ["limit_{$key}" => ['required', 'integer', 'min:1', 'max:200']])->all(), [
+        ] + Mailbox::pluck('key')->mapWithKeys(fn ($key) => ["limit_{$key}" => ['required', 'integer', 'min:1', 'max:50']])->all(), [
             'subject_1.not_regex' => 'The subject must be on one line.',
             'day_3.gt' => 'Email 3 must come after email 2.',
         ]);

@@ -227,7 +227,7 @@ class LeadTest extends TestCase
     {
         $this->put('/settings', $this->settingsPayload(['subject_1' => "Hi\r\nBcc: x@evil.test"]))->assertSessionHasErrors('subject_1');
         $this->put('/settings', $this->settingsPayload(['limit_gmail' => 0]))->assertSessionHasErrors('limit_gmail');
-        $this->put('/settings', $this->settingsPayload(['limit_office' => 201]))->assertSessionHasErrors('limit_office');
+        $this->put('/settings', $this->settingsPayload(['limit_office' => 51]))->assertSessionHasErrors('limit_office');
     }
 
     private function settingsPayload(array $override = []): array
