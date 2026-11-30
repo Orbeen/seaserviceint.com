@@ -43,7 +43,10 @@ class LeadController extends Controller
     /** The leads on the page (same filters) as a CSV file that Excel opens. */
     public function export(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
     {
-        $leads = $this->filtered($request)->with(['mailbox', 'department', 'messages' => fn ($q) => $q->orderBy('id')]);
+        $ids = $request->query('ids');
+        $leads = $this->filtered($request)
+            ->when(is_array($ids), fn ($q) => $q->whereIn('id', array_map('intval', array_filter($ids, fn ($id) => is_string($id) && ctype_digit($id)))))
+            ->with(['mailbox', 'department', 'messages' => fn ($q) => $q->orderBy('id')]);
         $time = fn ($t) => $t?->format('Y-m-d H:i') ?? '';
         // A cell starting like a formula would run when opened in Excel (the text comes from pasted lists and replies).
         $cell = fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'".$v : (string) $v;

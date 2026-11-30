@@ -73,6 +73,25 @@ class ExportLeadsTest extends TestCase
         $this->get('/leads?status=active')->assertSee(route('leads.export', ['status' => 'active']), false);
     }
 
+    public function test_export_only_the_ticked_leads(): void
+    {
+        $this->post('/leads', ['leads' => "a@x.test, A, , office\nb@x.test, B, , office\nc@x.test, C, , office"])->assertSessionHasNoErrors();
+        $ids = Lead::whereIn('email', ['a@x.test', 'c@x.test'])->pluck('id')->all();
+
+        $emails = array_column(array_slice($this->csv('?'.http_build_query(['ids' => $ids])), 1), 0);
+
+        sort($emails);
+        $this->assertSame(['a@x.test', 'c@x.test'], $emails);
+        $this->get('/leads')->assertSee('name="ids[]"', false)->assertSee('Export selected');
+    }
+
+    public function test_ticked_ids_that_are_not_numbers_are_ignored(): void
+    {
+        $this->post('/leads', ['leads' => 'a@x.test, A, , office'])->assertSessionHasNoErrors();
+
+        $this->assertSame([], array_slice($this->csv('?ids[]=abc&ids[]=99'), 1));
+    }
+
     public function test_guest_cannot_export(): void
     {
         auth()->logout();

@@ -204,7 +204,11 @@
 
 <div class="flex flex-wrap items-start justify-between gap-2">
     @include('partials.department-filter')
-    <a href="{{ route('leads.export', request()->only('status', 'department')) }}" class="mb-3 rounded border border-slate-300 bg-white px-3 py-1 text-sm hover:bg-slate-100">Export to Excel</a>
+    <form id="export_form" method="GET" action="{{ route('leads.export') }}" class="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <button id="export_selected" disabled class="rounded border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">Export selected</button>
+        <span id="export_count" class="text-xs text-slate-500">Tick leads below to export them.</span>
+        <a href="{{ route('leads.export', request()->only('status', 'department')) }}" class="text-xs text-sky-700 underline">or export all shown</a>
+    </form>
 </div>
 
 <nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
@@ -217,7 +221,7 @@
 <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
     <table class="w-full text-left text-sm">
         <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-            <tr><th class="px-3 py-2">Email</th><th class="px-3 py-2">Contact / vessel</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">Department</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Emails</th><th class="px-3 py-2">Added</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
+            <tr><th class="w-8 px-3 py-2"><input type="checkbox" id="export_all" aria-label="Tick every lead on this page"></th><th class="px-3 py-2">Email</th><th class="px-3 py-2">Contact / vessel</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">Department</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Emails</th><th class="px-3 py-2">Added</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
         @forelse ($leads as $lead)
@@ -226,6 +230,7 @@
                 && ($m->step === 1 || $lead->messages->firstWhere('step', $m->step - 1)?->status->value === 'sent')))
             @php($problems = $lead->messages->filter(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true)))
             <tr class="border-b border-slate-100 align-top">
+                <td class="px-3 py-2"><input type="checkbox" name="ids[]" value="{{ $lead->id }}" form="export_form" aria-label="Export {{ $lead->email }}"></td>
                 <td class="px-3 py-2"><a href="{{ route('leads.show', $lead) }}" class="text-sky-700 underline">{{ $lead->email }}</a><span class="block text-xs text-slate-500">See / edit emails</span></td>
                 <td class="px-3 py-2">{{ $lead->name }}@if ($lead->vessel)<span class="block text-xs text-slate-500">{{ $lead->vessel }}</span>@endif</td>
                 <td class="px-3 py-2">{{ $lead->company }}</td>
@@ -259,10 +264,26 @@
                 </td>
             </tr>
         @empty
-            <tr><td colspan="9" class="px-3 py-6 text-center text-slate-500">No leads here.</td></tr>
+            <tr><td colspan="10" class="px-3 py-6 text-center text-slate-500">No leads here.</td></tr>
         @endforelse
         </tbody>
     </table>
 </div>
 <div class="mt-4">{{ $leads->links() }}</div>
+<script>
+    // "Export selected" is usable only with ticked leads; the header box ticks the whole page.
+    (() => {
+        const boxes = [...document.querySelectorAll('input[name="ids[]"]')], all = document.getElementById('export_all');
+        const button = document.getElementById('export_selected'), note = document.getElementById('export_count');
+        const update = () => {
+            const n = boxes.filter(b => b.checked).length;
+            button.disabled = n === 0;
+            note.textContent = n === 0 ? 'Tick leads below to export them.' : `${n} ${n === 1 ? 'lead' : 'leads'} ticked.`;
+            if (all) { all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+        };
+        boxes.forEach(b => b.addEventListener('change', update));
+        all?.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); update(); });
+        update();
+    })();
+</script>
 @endsection
