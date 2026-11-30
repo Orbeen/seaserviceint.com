@@ -127,8 +127,17 @@ class GmailTransport implements MailTransport
             $token = $this->auth->accessToken($mailbox);
             $list = $this->get($token, '/messages', array_filter(['labelIds' => 'INBOX', 'maxResults' => 25, 'pageToken' => $page]));
             $mails = [];
-            foreach ($list['messages'] ?? [] as $item) {
-                $m = $this->get($token, '/messages/'.rawurlencode((string) $item['id']), ['format' => 'metadata', 'metadataHeaders' => ['From', 'Subject']]);
+            // In parallel: one request per email, 25 one after another took about 12 seconds.
+            $responses = Http::pool(fn ($pool) => array_map(
+                fn ($item) => $pool->withToken($token)->timeout(30)
+                    ->get(GmailAuth::API.'/messages/'.rawurlencode((string) $item['id']), ['format' => 'metadata', 'metadataHeaders' => ['From', 'Subject']]),
+                $list['messages'] ?? [],
+            ));
+            foreach ($responses as $response) {
+                if (! $response instanceof \Illuminate\Http\Client\Response || $response->failed()) {
+                    throw new RuntimeException($response instanceof \Illuminate\Http\Client\Response ? GmailAuth::describe($response) : 'No answer from Gmail.');
+                }
+                $m = (array) $response->json();
                 $h = $this->headers($m);
                 $mails[] = ['id' => (string) $m['id'], 'from' => $h['from'] ?? '', 'subject' => $h['subject'] ?? '', 'date' => $this->date($m)];
             }
