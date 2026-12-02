@@ -293,4 +293,21 @@ class ReplyTest extends TestCase
         $this->artisan('mail:sync')->assertSuccessful();
         $this->assertSame(LeadStatus::Replied, $this->lead->fresh()->status);
     }
+
+    public function test_a_reply_stops_the_other_vessels_of_that_address_too(): void
+    {
+        $other = Lead::create([
+            'email' => $this->lead->email, 'vessel' => 'MV Two', 'send_choice' => 'office', 'mailbox_id' => $this->lead->mailbox_id,
+            'status' => LeadStatus::Active, 'unsubscribe_token' => str_repeat('c', 64),
+        ]);
+        $stopped = Lead::create([
+            'email' => $this->lead->email, 'vessel' => 'MV Three', 'send_choice' => 'office', 'mailbox_id' => $this->lead->mailbox_id,
+            'status' => LeadStatus::Stopped, 'unsubscribe_token' => str_repeat('d', 64),
+        ]);
+
+        $this->process($this->mail(['body' => 'Not interested, thanks.']));
+
+        $this->assertSame(LeadStatus::Replied, $other->fresh()->status);
+        $this->assertSame(LeadStatus::Stopped, $stopped->fresh()->status); // only running sequences are touched
+    }
 }

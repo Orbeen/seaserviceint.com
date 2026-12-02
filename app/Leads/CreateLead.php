@@ -7,6 +7,8 @@ use App\Enums\MessageStatus;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -24,7 +26,7 @@ class CreateLead
     /** @var array<int, ?int> department id (0 = none) => the set it gets */
     private array $sets = [];
 
-    /** @var array<int, \Illuminate\Database\Eloquent\Collection> set (0 = General) => its steps */
+    /** @var array<int, Collection> set (0 = General) => its steps */
     private array $steps = [];
 
     public function __construct(private MailboxPicker $picker) {}
@@ -44,14 +46,14 @@ class CreateLead
     }
 
     /** The rules for one lead; `email` must already be trimmed and lowercased. */
-    public static function validator(array $data, bool $companyRequired = false, ?array $ownAddresses = null): \Illuminate\Validation\Validator
+    public static function validator(array $data, bool $companyRequired = false, ?array $ownAddresses = null, ?array $blocked = null): \Illuminate\Validation\Validator
     {
         $oneLine = 'not_regex:/[\r\n]/';
         $ownAddresses ??= self::ownAddresses();
 
         return Validator::make($data, [
             // "filter" too: the mail library refuses addresses PHP's filter refuses (john@gmailcom, user@localhost).
-            'email' => ['required', 'email:rfc,filter', 'max:255', Rule::notIn($ownAddresses), self::addressRule($data['vessel'] ?? null)],
+            'email' => ['required', 'email:rfc,filter', 'max:255', Rule::notIn($ownAddresses), self::addressRule($data['vessel'] ?? null, $blocked)],
             'name' => ['nullable', 'string', 'max:100', $oneLine],
             'company' => [$companyRequired ? 'required' : 'nullable', 'string', 'max:150', $oneLine],
             'vessel' => ['nullable', 'string', 'max:150', $oneLine],
@@ -68,18 +70,24 @@ class CreateLead
     /**
      * An address may be a lead once per vessel, and never again after it unsubscribed or bounced.
      */
-    private static function addressRule(?string $vessel): \Closure
+    private static function addressRule(?string $vessel, ?array $blocked): \Closure
     {
-        return function (string $attribute, mixed $email, \Closure $fail) use ($vessel) {
+        return function (string $attribute, mixed $email, \Closure $fail) use ($vessel, $blocked) {
             $leads = Lead::where('email', $email)->get(['status', 'vessel']);
             if ($leads->contains(fn ($l) => $l->status === LeadStatus::Unsubscribed)) {
                 $fail("{$email} asked not to be emailed.");
-            } elseif ($leads->contains(fn ($l) => $l->status === LeadStatus::Bounced)) {
+            } elseif ($leads->contains(fn ($l) => $l->status === LeadStatus::Bounced) || in_array($email, $blocked ?? self::blockedAddresses($email), true)) {
                 $fail("emails to {$email} bounce.");
             } elseif ($leads->contains(fn ($l) => mb_strtolower(trim((string) $l->vessel)) === mb_strtolower(trim((string) $vessel)))) {
                 $fail(filled($vessel) ? 'This email is already a lead for this vessel.' : 'This email is already a lead.');
             }
         };
+    }
+
+    /** @return list<string> addresses of deleted bounced leads (all of them, or just this one if it is blocked) */
+    public static function blockedAddresses(?string $email = null): array
+    {
+        return DB::table('blocked_addresses')->when($email, fn ($q) => $q->where('email', $email))->pluck('email')->all();
     }
 
     /** @return list<string> our mailbox addresses, lowercased */
@@ -89,7 +97,7 @@ class CreateLead
     }
 
     /** Saves a validated lead with its three scheduled emails; call inside a transaction. */
-    public function save(array $valid, Mailbox $mailbox, ?\Carbon\CarbonInterface $start = null): Lead
+    public function save(array $valid, Mailbox $mailbox, ?CarbonInterface $start = null): Lead
     {
         $departmentId = $valid['department_id'] ?? null;
         // Read once per request per set: a paste saves up to 1000 leads.

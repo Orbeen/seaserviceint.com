@@ -53,11 +53,15 @@ class Lead extends Model
     /**
      * Unsubscribe or bounce applies to the address, so every lead of it stops (one per vessel).
      * A lead that already unsubscribed keeps that status; a bounce does not overwrite a real reply.
+     * A reply covers the address too, but only stops the other leads that are still running.
      */
     public function haltAddress(LeadStatus $status): void
     {
         foreach (self::where('email', $this->email)->get() as $lead) {
             if ($lead->status === LeadStatus::Unsubscribed || ($status === LeadStatus::Bounced && $lead->status === LeadStatus::Replied)) {
+                continue;
+            }
+            if ($status === LeadStatus::Replied && ! $lead->is($this) && $lead->status !== LeadStatus::Active) {
                 continue;
             }
             $lead->halt($status);

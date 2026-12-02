@@ -254,6 +254,7 @@
           onsubmit="return confirm(@js('Delete all '.$leads->total().' bounced leads and their emails? This cannot be undone.'))">
         @csrf
         @method('DELETE')
+        <input type="hidden" name="department" value="{{ request('department') }}">
         <button class="rounded border border-red-200 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50">Delete all {{ $leads->total() }} bounced</button>
     </form>
 @endif

@@ -4,10 +4,10 @@ namespace App\Leads;
 
 use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
-use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\Message;
+use App\Sequence\Renderer;
 use App\Transport\MailNotSent;
 use App\Transport\MailOutcomeUnknown;
 use App\Transport\OutgoingMail;
@@ -34,7 +34,7 @@ class OneOffEmail
 
     private static function fullBody(string $body, Lead $lead): string
     {
-        return rtrim($body).\App\Sequence\Renderer::FOOTER;
+        return rtrim($body).Renderer::FOOTER;
     }
 
     /**
@@ -70,6 +70,9 @@ class OneOffEmail
         $blocked = $sameAddress->first(fn ($l) => in_array($l->status, [LeadStatus::Unsubscribed, LeadStatus::Bounced], true));
         if ($blocked) {
             throw ValidationException::withMessages(['to' => "{$blocked->email} has {$blocked->status->value}; no more emails go there."]);
+        }
+        if (DB::table('blocked_addresses')->where('email', $v['to'])->exists()) { // a deleted bounced lead
+            throw ValidationException::withMessages(['to' => "{$v['to']} has bounced; no more emails go there."]);
         }
         $lead = $sameAddress->first(); // with several vessels, the newest lead of this address
         if ($lead && $lead->messages()->where('direction', 'out')->whereNull('step')

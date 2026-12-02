@@ -120,7 +120,7 @@ class ReplyProcessor
             return;
         }
         if (! $mail->isAutoReply) {
-            self::asksToStop($mail->body) ? $lead->haltAddress(LeadStatus::Unsubscribed) : $lead->halt(LeadStatus::Replied);
+            $lead->haltAddress(self::asksToStop($mail->body) ? LeadStatus::Unsubscribed : LeadStatus::Replied);
         }
     }
 

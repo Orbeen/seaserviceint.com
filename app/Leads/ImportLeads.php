@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,9 @@ class ImportLeads
 
     private const MAILBOXES = ['' => 'both', 'auto' => 'both', 'gmail' => 'gmail', 'office' => 'office', 'agency' => 'agency'];
 
+    /** @var list<string> */
+    private array $blocked = [];
+
     public function __construct(private CreateLead $create, private MailboxPicker $picker) {}
 
     /**
@@ -30,7 +34,7 @@ class ImportLeads
      * @throws ValidationException with one message per bad line under "leads"
      */
     /** $startAt: when the first emails may go (null = now); follow-ups count from when each first email really went. */
-    public function handle(string $text, ?\Carbon\CarbonInterface $startAt = null): Collection
+    public function handle(string $text, ?CarbonInterface $startAt = null): Collection
     {
         if (! SequenceStep::allReady()) {
             $this->fail([CreateLead::TEMPLATES_MISSING]);
@@ -51,6 +55,7 @@ class ImportLeads
         $connected = Mailbox::all()->filter->isConnected()->keyBy('key');
         $departments = Department::with('mailbox')->get()->keyBy(fn ($d) => mb_strtolower($d->name));
         $own = CreateLead::ownAddresses();
+        $this->blocked = CreateLead::blockedAddresses(); // read once for the whole paste
         $rows = $errors = $seen = [];
         foreach ($lines as $i => $line) {
             $n = $i + 1;
@@ -100,7 +105,7 @@ class ImportLeads
 
         $data = ['email' => $email, 'company' => $company === '' ? null : $company, 'send_choice' => $choice,
             'name' => $name === '' ? null : $name, 'vessel' => $vessel === '' ? null : $vessel];
-        $validator = CreateLead::validator($data, companyRequired: true, ownAddresses: $own);
+        $validator = CreateLead::validator($data, companyRequired: true, ownAddresses: $own, blocked: $this->blocked);
         if ($validator->fails()) {
             return $validator->errors()->first();
         }

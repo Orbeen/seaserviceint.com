@@ -7,10 +7,16 @@ use App\Leads\ImportLeads;
 use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
+use App\Sequence\Sender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LeadController extends Controller
 {
@@ -41,7 +47,7 @@ class LeadController extends Controller
     }
 
     /** The leads on the page (same filters) as a CSV file that Excel opens. */
-    public function export(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function export(Request $request): StreamedResponse
     {
         $ids = $request->query('ids');
         $leads = $this->filtered($request)
@@ -71,7 +77,7 @@ class LeadController extends Controller
     }
 
     /** One lead: where each of its emails goes and what it says, with editing for the ones not sent yet. */
-    public function show(Lead $lead, \App\Sequence\Sender $sender): View
+    public function show(Lead $lead, Sender $sender): View
     {
         $lead->load(['mailbox', 'department', 'sequenceDepartment']);
         $emails = $lead->messages()->with(['mailbox', 'lead'])->whereNotNull('step')->orderBy('step')->get()
@@ -87,9 +93,14 @@ class LeadController extends Controller
             'start_at.before' => 'Pick a start time within the next 60 days.',
             'start_at.date_format' => 'Pick a date and a time for the start.',
         ])['start_at'] ?? null;
-        $start = $start ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d\TH:i', $start) : null; // the app's time zone: Bangladesh
+        $start = $start ? Carbon::createFromFormat('Y-m-d\TH:i', $start) : null; // the app's time zone: Bangladesh
 
-        $leads = $import->handle((string) $request->input('leads'), $start)->load(['mailbox', 'sequenceDepartment']);
+        // One list at a time: two submits at once (a double click) would both pass the "already a lead" check.
+        $leads = Cache::lock('add-leads', 120)->get(fn () => $import->handle((string) $request->input('leads'), $start));
+        if ($leads === false) {
+            throw ValidationException::withMessages(['leads' => ['This list is already being added. Wait a moment and look at the list below.']]);
+        }
+        $leads->load(['mailbox', 'sequenceDepartment']);
         $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());
         $parts = collect(['Gmail', 'Office', 'Agency'])->filter(fn ($l) => $perMailbox->has($l))->map(fn ($l) => "{$perMailbox[$l]} {$l}");
 
@@ -110,22 +121,45 @@ class LeadController extends Controller
         return ' Emails: '.$counts->map(fn ($n, $name) => "{$name} {$n}")->implode(', ').'.';
     }
 
-    /** Only bounced leads can be deleted: their address does not work, so nothing is lost. Emails go with them. */
+    /**
+     * Only bounced leads can be deleted: their address does not work, so nothing is lost. Emails go with them.
+     * A lead emailed today stays until tomorrow, because the daily limit counts today's email rows.
+     * The address stays blocked, so pasting the same list again does not bring it back.
+     */
     public function destroy(Lead $lead): RedirectResponse
     {
         if ($lead->status !== LeadStatus::Bounced) {
             return back()->with('error', 'Only a bounced lead can be deleted.');
         }
-        $lead->delete();
+        if ($this->deleteBounced(Lead::whereKey($lead->id)) === 0) {
+            return back()->with('error', "{$lead->email} was emailed today. It can be deleted tomorrow.");
+        }
 
         return back()->with('status', "{$lead->email} deleted.");
     }
 
-    public function destroyBounced(): RedirectResponse
+    public function destroyBounced(Request $request): RedirectResponse
     {
-        $n = Lead::where('status', LeadStatus::Bounced->value)->delete();
+        $department = $request->input('department');
+        $bounced = fn () => Lead::where('status', LeadStatus::Bounced->value)->inDepartment($department);
+        $n = $this->deleteBounced($bounced());
+        $kept = $bounced()->count();
 
-        return redirect()->route('leads.index', ['status' => 'bounced'])->with('status', $n.' bounced '.Str::plural('lead', $n).' deleted.');
+        return redirect()->route('leads.index', array_filter(['status' => 'bounced', 'department' => $department]))
+            ->with('status', $n.' bounced '.Str::plural('lead', $n).' deleted.'.($kept ? " {$kept} emailed today can be deleted tomorrow." : ''));
+    }
+
+    /** @return int how many of these leads were deleted (the ones not emailed today) */
+    private function deleteBounced($leads): int
+    {
+        $leads->where('status', LeadStatus::Bounced->value)
+            ->whereDoesntHave('messages', fn ($q) => $q->whereNotNull('step')->where('claimed_at', '>=', today()));
+
+        return DB::transaction(function () use ($leads) {
+            DB::table('blocked_addresses')->insertOrIgnore($leads->pluck('email')->unique()->map(fn ($email) => ['email' => $email])->values()->all());
+
+            return $leads->delete();
+        });
     }
 
     public function stop(Lead $lead): RedirectResponse
