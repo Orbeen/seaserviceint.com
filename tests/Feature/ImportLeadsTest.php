@@ -254,4 +254,43 @@ none@x.test, Grey")->assertSessionHasNoErrors();
 
         $this->assertSame(['b@x.test'], Lead::pluck('email')->all());
     }
+
+    public function test_the_same_address_can_be_added_again_for_another_vessel(): void
+    {
+        $this->paste("ops@ocean.test\tOcean\t\toffice\tMr. Lee\tMV Star")->assertSessionHasNoErrors();
+        $this->paste("ops@ocean.test\tOcean\t\toffice\tMr. Lee\tMV Moon")->assertSessionHasNoErrors();
+        $this->assertSame(['MV Star', 'MV Moon'], Lead::orderBy('id')->pluck('vessel')->all());
+
+        $this->paste("OPS@ocean.test\tOcean\t\toffice\t\tMV Star")->assertSessionHasErrors(['leads' => 'Line 1: This email is already a lead for this vessel.']);
+        // Two vessels in one paste are fine; the same vessel twice is not.
+        $this->paste("x@y.test\tY\t\toffice\t\tMV A\nx@y.test\tY\t\toffice\t\tMV B")->assertSessionHasNoErrors();
+        $this->paste("z@y.test\tY\t\toffice\t\tMV A\nz@y.test\tY\t\toffice\t\tmv a")->assertSessionHasErrors(['leads' => 'Line 2: the same email and vessel are on line 1.']);
+        // Without a vessel the address can be added once.
+        $this->paste('n@y.test, Y')->assertSessionHasNoErrors();
+        $this->paste('n@y.test, Y')->assertSessionHasErrors('leads');
+    }
+
+    public function test_an_address_that_unsubscribed_or_bounced_cannot_be_added_again(): void
+    {
+        $this->paste("ops@ocean.test\tOcean\t\toffice\t\tMV Star\nold@ocean.test\tOcean\t\toffice\t\tMV Star")->assertSessionHasNoErrors();
+        Lead::where('email', 'ops@ocean.test')->sole()->halt(\App\Enums\LeadStatus::Unsubscribed);
+        Lead::where('email', 'old@ocean.test')->sole()->halt(\App\Enums\LeadStatus::Bounced);
+
+        $this->paste("ops@ocean.test\tOcean\t\toffice\t\tMV Moon\nold@ocean.test\tOcean\t\toffice\t\tMV Moon")->assertSessionHasErrors('leads');
+        $this->assertSame([
+            'Line 1: ops@ocean.test asked not to be emailed.',
+            'Line 2: emails to old@ocean.test bounce.',
+        ], session('errors')->get('leads'));
+    }
+
+    public function test_unsubscribing_stops_every_lead_of_that_address(): void
+    {
+        $this->paste("ops@ocean.test\tOcean\t\toffice\t\tMV Star\nops@ocean.test\tOcean\t\toffice\t\tMV Moon")->assertSessionHasNoErrors();
+        [$star, $moon] = Lead::orderBy('id')->get()->all();
+
+        $this->post('/unsubscribe/'.$star->unsubscribe_token)->assertOk();
+
+        $this->assertSame([\App\Enums\LeadStatus::Unsubscribed, \App\Enums\LeadStatus::Unsubscribed], [$star->fresh()->status, $moon->fresh()->status]);
+        $this->assertSame(0, \App\Models\Message::where('status', 'scheduled')->count());
+    }
 }

@@ -23,9 +23,7 @@ class UnsubscribeController extends Controller
     public function store(string $token): View
     {
         $lead = $this->lead($token);
-        if ($lead->status !== LeadStatus::Unsubscribed) {
-            $lead->halt(LeadStatus::Unsubscribed);
-        }
+        $lead->haltAddress(LeadStatus::Unsubscribed); // every vessel's lead of this address
 
         return view('unsubscribe', ['token' => $token, 'done' => true, 'justNow' => true]);
     }

@@ -104,10 +104,11 @@ class ImportLeads
         if ($validator->fails()) {
             return $validator->errors()->first();
         }
-        if (isset($seen[$email])) {
-            return "the same email is on line {$seen[$email]}.";
+        $key = $email.'|'.mb_strtolower($vessel);
+        if (isset($seen[$key])) {
+            return $vessel === '' ? "the same email is on line {$seen[$key]}." : "the same email and vessel are on line {$seen[$key]}.";
         }
-        $seen[$email] = $n;
+        $seen[$key] = $n;
 
         if ($choice === 'both' ? $connected->isEmpty() : ! $connected->has($choice)) {
             return $choice === 'both' ? 'no mailbox is connected.' : 'the '.ucfirst($choice).' mailbox is not connected.';

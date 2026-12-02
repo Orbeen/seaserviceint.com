@@ -66,10 +66,12 @@ class OneOffEmail
             throw ValidationException::withMessages(['mailbox' => "The {$mailbox->label()} mailbox is not connected."]);
         }
 
-        $lead = Lead::where('email', $v['to'])->first();
-        if ($lead && in_array($lead->status, [LeadStatus::Unsubscribed, LeadStatus::Bounced], true)) {
-            throw ValidationException::withMessages(['to' => "{$lead->email} has {$lead->status->value}; no more emails go there."]);
+        $sameAddress = Lead::where('email', $v['to'])->latest('id')->get();
+        $blocked = $sameAddress->first(fn ($l) => in_array($l->status, [LeadStatus::Unsubscribed, LeadStatus::Bounced], true));
+        if ($blocked) {
+            throw ValidationException::withMessages(['to' => "{$blocked->email} has {$blocked->status->value}; no more emails go there."]);
         }
+        $lead = $sameAddress->first(); // with several vessels, the newest lead of this address
         if ($lead && $lead->messages()->where('direction', 'out')->whereNull('step')
             ->where('subject', $v['subject'])->where('body', self::fullBody($v['body'], $lead))
             ->where('created_at', '>=', now()->subSeconds(self::DUPLICATE_SECONDS))->exists()) {

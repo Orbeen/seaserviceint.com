@@ -104,7 +104,7 @@ class ReplyProcessor
         return Lead::where('email', $address)
             ->whereHas('messages', fn ($q) => $q->where('direction', 'out')->where('status', MessageStatus::Sent->value)
                 ->when($sentFrom, fn ($q) => $q->where('mailbox_id', $sentFrom->id)))
-            ->first();
+            ->latest('id')->first(); // one lead per vessel: the newest one with that address
     }
 
     private function applyRules(Lead $lead, IncomingMail $mail): void
@@ -114,13 +114,13 @@ class ReplyProcessor
         }
         if ($mail->isBounce) {
             if ($lead->status !== LeadStatus::Replied) {
-                $lead->halt(LeadStatus::Bounced);
+                $lead->haltAddress(LeadStatus::Bounced);
             }
 
             return;
         }
         if (! $mail->isAutoReply) {
-            $lead->halt(self::asksToStop($mail->body) ? LeadStatus::Unsubscribed : LeadStatus::Replied);
+            self::asksToStop($mail->body) ? $lead->haltAddress(LeadStatus::Unsubscribed) : $lead->halt(LeadStatus::Replied);
         }
     }
 

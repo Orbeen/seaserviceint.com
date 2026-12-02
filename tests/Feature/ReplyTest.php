@@ -162,6 +162,18 @@ class ReplyTest extends TestCase
         }
     }
 
+    public function test_a_bounce_or_stop_reply_covers_every_lead_of_that_address(): void
+    {
+        $other = Lead::create([
+            'email' => $this->lead->email, 'vessel' => 'MV Two', 'send_choice' => 'office', 'mailbox_id' => $this->lead->mailbox_id,
+            'status' => LeadStatus::Active, 'unsubscribe_token' => str_repeat('b', 64),
+        ]);
+
+        $this->process($this->mail(['body' => 'STOP']));
+
+        $this->assertSame(LeadStatus::Unsubscribed, $other->fresh()->status);
+    }
+
     public function test_a_reply_that_only_mentions_stop_is_a_normal_reply(): void
     {
         $this->process($this->mail(['body' => "Please don't stop, send the PDA for MV Star."]));
