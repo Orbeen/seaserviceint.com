@@ -32,6 +32,29 @@
         {{-- The grid writes its rows into this field as tab-separated lines (one per row) on submit; the server checks them as before. --}}
         <textarea id="leads" name="leads" class="hidden" aria-hidden="true" tabindex="-1">{{ old('leads') }}</textarea>
 
+        {{-- One choice for every row, e.g. a whole list for the Supply department. --}}
+        <div class="mb-2 flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+            <span class="font-medium">Set for all rows:</span>
+            <label for="all_department" class="sr-only">Department for all rows</label>
+            <select id="all_department" class="rounded border border-slate-300 px-2 py-1">
+                <option value="">Department…</option>
+                @foreach ($departments as $dept)
+                    <option value="{{ $dept->name }}">{{ $dept->name }}</option>
+                @endforeach
+                <option value="__none">— (no department)</option>
+            </select>
+            <label for="all_mailbox" class="sr-only">Send from for all rows</label>
+            <select id="all_mailbox" class="rounded border border-slate-300 px-2 py-1">
+                <option value="">Send from…</option>
+                <option value="auto">Auto</option>
+                @foreach ($mailboxes as $mb)
+                    <option value="{{ $mb->key }}">{{ $mb->label() }}{{ $mb->isConnected() ? '' : ' (not connected)' }}</option>
+                @endforeach
+            </select>
+            <button type="button" id="apply_all" class="rounded border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100">Apply to all rows</button>
+            <span id="apply_all_done" class="text-xs text-slate-500" aria-live="polite"></span>
+        </div>
+
         <div class="mb-2 max-h-[28rem] overflow-auto rounded border border-slate-300">
             <table class="w-full border-collapse text-sm" id="leads_grid">
                 <thead class="sticky top-0 z-10 bg-slate-100 text-left text-xs text-slate-600">
@@ -188,6 +211,14 @@
             renumber();
         });
         form.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addRows(+b.dataset.add)));
+        document.getElementById('apply_all').addEventListener('click', () => {
+            const dept = document.getElementById('all_department').value, mb = document.getElementById('all_mailbox').value;
+            [...body.rows].forEach(tr => {
+                if (dept) setSelect(cell(tr, 'department'), dept === '__none' ? '' : dept);
+                if (mb) setSelect(cell(tr, 'mailbox'), mb);
+            });
+            document.getElementById('apply_all_done').textContent = dept || mb ? `Set on all ${body.rows.length} rows.` : 'Choose a department or a mailbox first.';
+        });
         document.getElementById('leads_clear').addEventListener('click', () => {
             if (![...body.rows].some(filled) || confirm('Clear all rows?')) { body.replaceChildren(); badRows.clear(); addRows(5); }
         });
