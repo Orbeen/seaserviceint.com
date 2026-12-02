@@ -230,4 +230,28 @@ none@x.test, Grey")->assertSessionHasNoErrors();
         $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => 'tomorrow evening'])->assertSessionHasErrors('start_at');
         $this->assertSame(0, Lead::count());
     }
+
+    public function test_a_bounced_lead_can_be_deleted_with_its_emails(): void
+    {
+        $this->paste("a@x.test, A, , office\nb@x.test, B, , office")->assertSessionHasNoErrors();
+        [$a, $b] = Lead::orderBy('id')->get()->all();
+        $a->halt(\App\Enums\LeadStatus::Bounced);
+
+        $this->delete(route('leads.destroy', $b))->assertSessionHas('error');
+        $this->delete(route('leads.destroy', $a))->assertSessionHas('status', 'a@x.test deleted.');
+
+        $this->assertSame(['b@x.test'], Lead::pluck('email')->all());
+        $this->assertSame(0, \App\Models\Message::where('lead_id', $a->id)->count());
+    }
+
+    public function test_all_bounced_leads_can_be_deleted_at_once(): void
+    {
+        $this->paste("a@x.test, A, , office\nb@x.test, B, , office\nc@x.test, C, , office")->assertSessionHasNoErrors();
+        Lead::whereIn('email', ['a@x.test', 'c@x.test'])->get()->each->halt(\App\Enums\LeadStatus::Bounced);
+
+        $this->get('/leads?status=bounced')->assertSee('Delete all 2 bounced');
+        $this->delete(route('leads.destroyBounced'))->assertSessionHas('status', '2 bounced leads deleted.');
+
+        $this->assertSame(['b@x.test'], Lead::pluck('email')->all());
+    }
 }

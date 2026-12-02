@@ -218,6 +218,15 @@
     @endforeach
 </nav>
 
+@if ($status?->value === 'bounced' && $leads->total() > 0)
+    <form method="POST" action="{{ route('leads.destroyBounced') }}" class="mb-3"
+          onsubmit="return confirm(@js('Delete all '.$leads->total().' bounced leads and their emails? This cannot be undone.'))">
+        @csrf
+        @method('DELETE')
+        <button class="rounded border border-red-200 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50">Delete all {{ $leads->total() }} bounced</button>
+    </form>
+@endif
+
 <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
     <table class="w-full text-left text-sm">
         <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -255,6 +264,13 @@
                 </td>
                 <td class="px-3 py-2 whitespace-nowrap">{{ $lead->created_at->format('j M Y, H:i') }}</td>
                 <td class="px-3 py-2">
+                    @if ($lead->status->value === 'bounced')
+                        <form method="POST" action="{{ route('leads.destroy', $lead) }}" onsubmit="return confirm(@js('Delete '.$lead->email.' and its emails? This cannot be undone.'))">
+                            @csrf
+                            @method('DELETE')
+                            <button class="rounded border border-red-200 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50">Delete</button>
+                        </form>
+                    @endif
                     @if ($lead->status->value === 'active')
                         <form method="POST" action="{{ route('leads.stop', $lead) }}" onsubmit="return confirm(@js('Stop all further emails to '.$lead->email.'?'))">
                             @csrf

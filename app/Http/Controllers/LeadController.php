@@ -110,6 +110,24 @@ class LeadController extends Controller
         return ' Emails: '.$counts->map(fn ($n, $name) => "{$name} {$n}")->implode(', ').'.';
     }
 
+    /** Only bounced leads can be deleted: their address does not work, so nothing is lost. Emails go with them. */
+    public function destroy(Lead $lead): RedirectResponse
+    {
+        if ($lead->status !== LeadStatus::Bounced) {
+            return back()->with('error', 'Only a bounced lead can be deleted.');
+        }
+        $lead->delete();
+
+        return back()->with('status', "{$lead->email} deleted.");
+    }
+
+    public function destroyBounced(): RedirectResponse
+    {
+        $n = Lead::where('status', LeadStatus::Bounced->value)->delete();
+
+        return redirect()->route('leads.index', ['status' => 'bounced'])->with('status', $n.' bounced '.Str::plural('lead', $n).' deleted.');
+    }
+
     public function stop(Lead $lead): RedirectResponse
     {
         if ($lead->status !== LeadStatus::Active) {

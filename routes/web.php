@@ -34,7 +34,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
     Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
     Route::get('/leads/export', [LeadController::class, 'export'])->name('leads.export');
+    Route::delete('/leads/bounced', [LeadController::class, 'destroyBounced'])->name('leads.destroyBounced');
     Route::get('/leads/{lead}', [LeadController::class, 'show'])->name('leads.show');
+    Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
     Route::post('/leads/{lead}/stop', [LeadController::class, 'stop'])->name('leads.stop');
 
     Route::post('/messages/{message}/retry', [MessageController::class, 'retry'])->name('messages.retry');
