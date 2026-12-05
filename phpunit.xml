@@ -19,6 +19,9 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <env name="OFFICE_IMAP_FOLDERS" value="INBOX,INBOX.spam,INBOX.Junk"/>
+        <env name="OFFICE_IMAP_SENT_FOLDER" value="INBOX.Sent"/>
+        <env name="MAIL_SPACING_SECONDS" value="180"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

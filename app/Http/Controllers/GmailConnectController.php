@@ -48,6 +48,6 @@ class GmailConnectController extends Controller
 
     private function back(string $key, string $message): RedirectResponse
     {
-        return redirect()->route('settings.edit')->with($key, $message);
+        return redirect()->route('settings.other')->with($key, $message);
     }
 }

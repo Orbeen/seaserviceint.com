@@ -3,286 +3,251 @@
 @section('title', 'Leads')
 
 @section('content')
-<h1 class="mb-4 text-xl font-semibold">Leads</h1>
+@php($input = 'w-full rounded border border-slate-300 px-2 py-1.5 text-sm')
+@php($addOpen = $errors->hasAny(['vessel', 'eta', 'company', 'country', 'contacts', 'contacts.*']) || $errors->has('contacts.0.email'))
+<div class="mb-4 flex flex-wrap items-center gap-3">
+    <h1 class="text-xl font-semibold">Leads</h1>
+    <button type="button" data-email class="rounded border border-sky-700 px-3 py-1 text-sm font-medium text-sky-700 hover:bg-sky-50">Custom email</button>
+    <ul class="ml-auto flex flex-wrap gap-2 text-xs" aria-label="Mailboxes">
+        @foreach ($mailboxes as $mb)
+            <li @class(['flex items-center gap-1 rounded-full border px-2 py-0.5',
+                'border-emerald-200 bg-emerald-50 text-emerald-800' => $mb->isConnected(),
+                'border-amber-200 bg-amber-50 text-amber-800' => ! $mb->isConnected()])>
+                <span aria-hidden="true" @class(['h-1.5 w-1.5 rounded-full', 'bg-emerald-500' => $mb->isConnected(), 'bg-amber-500' => ! $mb->isConnected()])></span>
+                {{ $mb->label() }} {{ $mb->isConnected() ? 'connected' : 'not connected' }}
+            </li>
+        @endforeach
+    </ul>
+</div>
 
-<section class="mb-6 rounded-lg border border-slate-200 bg-white p-4">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-medium">Add leads</h2>
-        <ul class="flex flex-wrap gap-2 text-xs" aria-label="Mailboxes">
-            @foreach ($mailboxes as $mb)
-                <li @class(['flex items-center gap-1 rounded-full border px-2 py-0.5',
-                    'border-emerald-200 bg-emerald-50 text-emerald-800' => $mb->isConnected(),
-                    'border-amber-200 bg-amber-50 text-amber-800' => ! $mb->isConnected()])>
-                    <span aria-hidden="true" @class(['h-1.5 w-1.5 rounded-full', 'bg-emerald-500' => $mb->isConnected(), 'bg-amber-500' => ! $mb->isConnected()])></span>
-                    {{ $mb->label() }} {{ $mb->isConnected() ? 'connected' : 'not connected' }}
-                </li>
-            @endforeach
-        </ul>
-    </div>
+@if ($errors->any())
+    <ul class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+        @foreach ($errors->all() as $error) <li>{{ $error }}</li> @endforeach
+    </ul>
+@endif
 
-    <form method="POST" action="{{ route('leads.store') }}" id="leads_form">
-        @csrf
-        <p class="mb-2 text-sm text-slate-600">
-            Type one lead per row, or copy rows from Excel or Google Sheets in this column order (email, company, contact person, vessel name, department, send from) and paste them into any <strong>Email</strong> cell: the rows fill in by themselves.
-            @if ($departments->isEmpty())
-                <a href="{{ route('settings.edit') }}" class="text-sky-700 underline">Add departments in Settings</a> to choose them here.
-            @endif
-        </p>
-
-        {{-- The grid writes its rows into this field as tab-separated lines (one per row) on submit; the server checks them as before. --}}
-        <textarea id="leads" name="leads" class="hidden" aria-hidden="true" tabindex="-1">{{ old('leads') }}</textarea>
-
-        <div class="mb-2 max-h-[28rem] overflow-auto rounded border border-slate-300">
-            <table class="w-full border-collapse text-sm" id="leads_grid">
-                <thead class="sticky top-0 z-10 bg-slate-100 text-left text-xs text-slate-600">
-                    <tr>
-                        <th class="w-10 border-b border-r border-slate-300 px-2 py-1.5 text-center font-medium">#</th>
-                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Email <span class="text-red-600">*</span></th>
-                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Company <span class="text-red-600">*</span></th>
-                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Contact person</th>
-                        <th class="border-b border-r border-slate-300 px-2 py-1.5 font-medium">Vessel name</th>
-                        <th class="w-44 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Department</th>
-                        <th class="w-44 border-b border-r border-slate-300 px-2 py-1.5 font-medium">Send from</th>
-                        <th class="w-10 border-b border-slate-300"><span class="sr-only">Remove</span></th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
-
-        <template id="lead_row">
-            <tr class="bg-white">
-                <td class="border-b border-r border-slate-200 bg-slate-50 px-2 text-center text-xs text-slate-500" data-n></td>
-                <td class="border-b border-r border-slate-200 p-0"><input data-col="email" type="text" inputmode="email" spellcheck="false" aria-label="Email" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
-                <td class="border-b border-r border-slate-200 p-0"><input data-col="company" type="text" maxlength="150" aria-label="Company" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
-                <td class="border-b border-r border-slate-200 p-0"><input data-col="name" type="text" maxlength="100" aria-label="Contact person" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
-                <td class="border-b border-r border-slate-200 p-0"><input data-col="vessel" type="text" maxlength="150" aria-label="Vessel name" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600"></td>
-                <td class="border-b border-r border-slate-200 p-0">
-                    <select data-col="department" aria-label="Department" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600">
-                        <option value="">—</option>
-                        @foreach ($departments as $dept)
-                            <option value="{{ $dept->name }}">{{ $dept->name }}</option>
-                        @endforeach
-                    </select>
-                </td>
-                <td class="border-b border-r border-slate-200 p-0">
-                    <select data-col="mailbox" aria-label="Send from" class="w-full border-0 bg-transparent px-2 py-1.5 focus:outline-2 focus:outline-sky-600">
-                        <option value="auto">Auto</option>
-                        @foreach ($mailboxes as $mb)
-                            <option value="{{ $mb->key }}">{{ $mb->label() }}{{ $mb->isConnected() ? '' : ' (not connected)' }}</option>
-                        @endforeach
-                    </select>
-                </td>
-                <td class="border-b border-slate-200 text-center">
-                    <button type="button" data-remove class="rounded px-2 text-slate-400 hover:bg-red-50 hover:text-red-700" aria-label="Remove this row">&times;</button>
-                </td>
-            </tr>
-        </template>
-
-        <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
-            <button type="button" data-add="1" class="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">+ Row</button>
-            <button type="button" data-add="10" class="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">+ 10 rows</button>
-            <button type="button" id="leads_clear" class="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">Clear</button>
-            <span id="leads_count" class="ml-auto text-xs text-slate-600" aria-live="polite"></span>
-        </div>
-
-        @if ($errors->any())
-            <div class="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-                <p class="font-medium">Nothing was added. Fix the rows marked in red and press the button again:</p>
-                <ul class="mt-1 list-disc pl-5" id="leads_errors">
-                    @foreach ($errors->all() as $error) <li>{{ str_replace('Line ', 'Row ', $error) }}</li> @endforeach
-                </ul>
+<div class="mb-6 grid items-start gap-4 lg:grid-cols-2">
+    <details class="rounded-lg border border-slate-200 bg-white p-4" @if ($addOpen || old('vessel')) open @endif>
+        <summary class="cursor-pointer font-medium">Add a vessel</summary>
+        <form method="POST" action="{{ route('vessels.store') }}" class="mt-3 space-y-3">
+            @csrf
+            <div class="grid gap-3 sm:grid-cols-2">
+                <div><label for="v_vessel" class="mb-1 block text-sm">Vessel <span class="text-red-600">*</span></label>
+                    <input id="v_vessel" name="vessel" value="{{ old('vessel') }}" maxlength="150" required class="{{ $input }}"></div>
+                <div><label for="v_eta" class="mb-1 block text-sm">ETA (Bangladesh time) <span class="text-red-600">*</span></label>
+                    <input id="v_eta" name="eta" type="datetime-local" value="{{ old('eta') }}" min="{{ today()->format('Y-m-d\TH:i') }}" required class="{{ $input }}"></div>
+                <div><label for="v_company" class="mb-1 block text-sm">Company</label>
+                    <input id="v_company" name="company" value="{{ old('company') }}" maxlength="150" class="{{ $input }}"></div>
+                <div><label for="v_country" class="mb-1 block text-sm">Country</label>
+                    <input id="v_country" name="country" value="{{ old('country') }}" maxlength="100" class="{{ $input }}"></div>
             </div>
-        @endif
+            <fieldset>
+                <legend class="mb-1 text-sm font-medium">Contacts <span class="font-normal text-slate-500">(each needs an email or a phone number)</span></legend>
+                <div id="contact_rows" class="space-y-2">
+                    @foreach (old('contacts', [[]]) as $i => $c)
+                        <div class="grid gap-2 sm:grid-cols-4" data-contact>
+                            <input name="contacts[{{ $i }}][email]" value="{{ $c['email'] ?? '' }}" type="email" placeholder="Email" aria-label="Email" class="{{ $input }}">
+                            <input name="contacts[{{ $i }}][phone]" value="{{ $c['phone'] ?? '' }}" placeholder="Phone" aria-label="Phone" maxlength="1000" class="{{ $input }}">
+                            <input name="contacts[{{ $i }}][name]" value="{{ $c['name'] ?? '' }}" placeholder="Contact person" aria-label="Contact person" maxlength="100" class="{{ $input }}">
+                            <select name="contacts[{{ $i }}][department_id]" aria-label="Department" class="{{ $input }}">
+                                <option value="">General</option>
+                                @foreach ($departments as $dept)
+                                    <option value="{{ $dept->id }}" @selected((string) ($c['department_id'] ?? '') === (string) $dept->id)>{{ $dept->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endforeach
+                </div>
+                <button type="button" id="contact_add" class="mt-2 rounded border border-slate-300 px-3 py-1 text-sm hover:bg-slate-100">+ Another contact</button>
+            </fieldset>
+            <button class="rounded bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800">Add vessel and start emails</button>
+            <p class="text-xs text-slate-500">Each address gets its department's three emails (General when the department has none of its own). Emails go through the ETA day and stop after it.</p>
+        </form>
+    </details>
 
-        <div class="flex flex-wrap items-center gap-3">
-            <label class="flex items-center gap-2 text-sm">
-                <span>First email</span>
-                <input type="datetime-local" name="start_at" value="{{ old('start_at') }}" min="{{ now()->format('Y-m-d\TH:i') }}"
-                       class="rounded border border-slate-300 px-2 py-1.5 text-sm" aria-describedby="start_at_help">
-            </label>
-            <span id="start_at_help" class="text-xs text-slate-500">Bangladesh time. Leave empty to start now.</span>
-            <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Add leads and start emails</button>
-            <span class="text-xs text-slate-500">Auto = the department's own mailbox (set in Settings), otherwise takes turns. Up to {{ \App\Leads\ImportLeads::MAX_LINES }} rows. All rows are checked first; if one has a problem, none are added.</span>
-        </div>
-    </form>
-</section>
+    <details class="rounded-lg border border-slate-200 bg-white p-4" @if (old('text')) open @endif>
+        <summary class="cursor-pointer font-medium">Upload a sheet</summary>
+        <form method="POST" action="{{ route('leads.import') }}" enctype="multipart/form-data" class="mt-3 space-y-3">
+            @csrf
+            <p class="text-sm text-slate-600">In Google Sheets: File &rarr; Download &rarr; Comma-separated values (.csv), then choose that file here. Or copy the rows <strong>with the title row</strong> and paste them below.
+                <a href="{{ route('leads.template') }}" class="text-sky-700 underline">Download the sample sheet</a>.</p>
+            <div><label for="sheet" class="mb-1 block text-sm">CSV file</label>
+                <input id="sheet" name="sheet" type="file" accept=".csv,text/csv,text/plain" class="block w-full text-sm"></div>
+            <div><label for="sheet_text" class="mb-1 block text-sm">or paste rows</label>
+                <textarea id="sheet_text" name="text" rows="4" class="{{ $input }} font-mono">{{ old('text') }}</textarea></div>
+            <button class="rounded bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800">Check the sheet</button>
+            <p class="text-xs text-slate-500">Nothing is saved yet: the next page shows what would be added and what is left out.</p>
+        </form>
+    </details>
+</div>
 <script>
-    (() => {
-        const max = {{ \App\Leads\ImportLeads::MAX_LINES }};
-        const form = document.getElementById('leads_form'), store = document.getElementById('leads');
-        const body = document.querySelector('#leads_grid tbody'), tpl = document.getElementById('lead_row');
-        const count = document.getElementById('leads_count');
-        const cols = ['email', 'company', 'name', 'vessel', 'department', 'mailbox']; // as on screen and in a pasted spreadsheet
-        const wire = ['email', 'company', 'department', 'mailbox', 'name', 'vessel']; // as the server reads a line
-        const badRows = new Set([...document.querySelectorAll('#leads_errors li')]
-            .map(li => (li.textContent.match(/^Row (\d+):/) || [])[1]).filter(Boolean).map(Number));
-
-        const cell = (tr, col) => tr.querySelector(`[data-col="${col}"]`);
-        // A select gets the option matching the text (ignoring case); an unknown department is kept, marked, so the server names it.
-        const setSelect = (sel, text) => {
-            const t = text.trim(), opt = [...sel.options].find(o => o.value.toLowerCase() === t.toLowerCase() || o.text.toLowerCase() === t.toLowerCase());
-            if (opt || t === '') { sel.value = opt ? opt.value : sel.options[0].value; return; }
-            sel.add(new Option(`⚠ ${t}`, t)); sel.value = t;
-        };
-        const fill = (tr, values, order = cols) => order.forEach((col, i) => {
-            const v = (values[i] ?? '').replace(/^"(.*)"$/s, '$1').replace(/""/g, '"').trim();
-            const el = cell(tr, col);
-            el.tagName === 'SELECT' ? setSelect(el, col === 'mailbox' && v === '' ? 'auto' : v) : (el.value = v);
-        });
-        const addRows = (n, after = null) => {
-            const made = [];
-            for (let i = 0; i < n; i++) {
-                const tr = tpl.content.firstElementChild.cloneNode(true);
-                after ? after.after(tr) : body.append(tr);
-                after = after ? tr : null;
-                made.push(tr);
-            }
-            renumber();
-            return made;
-        };
-        const filled = tr => cell(tr, 'email').value.trim() !== '' || cell(tr, 'company').value.trim() !== '';
-        const renumber = () => {
-            const rows = [...body.rows];
-            rows.forEach((tr, i) => {
-                tr.querySelector('[data-n]').textContent = i + 1;
-                tr.classList.toggle('bg-red-50', badRows.has(i + 1));
-            });
-            const n = rows.filter(filled).length;
-            count.textContent = n === 0 ? 'No leads yet.' : `${n} ${n === 1 ? 'lead' : 'leads'} ready` + (n > max ? ` — too many, at most ${max} at a time.` : '.');
-            count.classList.toggle('text-red-700', n > max);
-        };
-
-        // Rows from an earlier, refused submit come back in the same places, so "Row 4" still points at row 4.
-        const old = store.value.split(/\r\n|\r|\n/);
-        while (old.length && old[old.length - 1].trim() === '') old.pop();
-        old.forEach(line => fill(addRows(1)[0], line.split(line.includes('\t') ? '\t' : ','), wire));
-        addRows(Math.max(5 - body.rows.length, 1));
-
-        body.addEventListener('paste', e => {
-            const text = e.clipboardData.getData('text/plain');
-            if (!/[\t\n]/.test(text.trim()) || !e.target.matches('input')) return; // one value: normal paste
-            e.preventDefault();
-            let lines = text.replace(/\r\n|\r/g, '\n').split('\n');
-            while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
-            if (lines.length && /^\s*"?email"?\s*(\t|,|$)/i.test(lines[0])) lines.shift();
-            let tr = e.target.closest('tr');
-            const start = cols.indexOf(e.target.dataset.col);
-            lines.forEach((line, i) => {
-                if (i > 0) tr = tr.nextElementSibling ?? addRows(1)[0];
-                const parts = line.split(line.includes('\t') ? '\t' : ',');
-                const current = cols.map(c => cell(tr, c).value);
-                parts.forEach((p, j) => { if (start + j < cols.length) current[start + j] = p; });
-                fill(tr, current);
-            });
-            if (!tr.nextElementSibling) addRows(1);
-            renumber();
-        });
-        body.addEventListener('input', renumber);
-        body.addEventListener('change', renumber);
-        body.addEventListener('click', e => {
-            if (!e.target.matches('[data-remove]')) return;
-            e.target.closest('tr').remove();
-            badRows.clear(); // row numbers shifted; the server will check again
-            if (!body.rows.length) addRows(1);
-            renumber();
-        });
-        form.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addRows(+b.dataset.add)));
-        document.getElementById('leads_clear').addEventListener('click', () => {
-            if (![...body.rows].some(filled) || confirm('Clear all rows?')) { body.replaceChildren(); badRows.clear(); addRows(5); }
-        });
-        // Empty rows are sent as blank lines so the server's "Line N" matches row N here.
-        form.addEventListener('submit', e => {
-            const rows = [...body.rows];
-            let last = rows.length;
-            while (last && !filled(rows[last - 1])) last--;
-            if (last === 0) { e.preventDefault(); count.textContent = 'Fill in at least one row.'; count.classList.add('text-red-700'); return; }
-            store.value = rows.slice(0, last).map(tr => filled(tr) ? wire.map(c => cell(tr, c).value.replace(/\t/g, ' ').trim()).join('\t') : '').join('\n');
-        });
-    })();
+    // "+ Another contact" copies the first contact row, emptied, with the next index in its field names.
+    document.getElementById('contact_add').addEventListener('click', () => {
+        const rows = document.getElementById('contact_rows'), row = rows.querySelector('[data-contact]').cloneNode(true);
+        const n = rows.querySelectorAll('[data-contact]').length;
+        row.querySelectorAll('[name]').forEach(el => { el.name = el.name.replace(/\[\d+\]/, `[${n}]`); el.value = ''; });
+        rows.append(row);
+        row.querySelector('input').focus();
+    });
 </script>
+
+<form method="GET" class="mb-3 flex flex-wrap items-end gap-2 text-sm">
+    @if (request('status')) <input type="hidden" name="status" value="{{ request('status') }}"> @endif
+    @if (request('department')) <input type="hidden" name="department" value="{{ request('department') }}"> @endif
+    <div><label for="q" class="mb-1 block text-xs text-slate-600">Search vessel, company or email</label>
+        <input id="q" name="q" value="{{ request('q') }}" class="w-64 rounded border border-slate-300 px-2 py-1"></div>
+    <div><label for="eta_filter" class="mb-1 block text-xs text-slate-600">ETA</label>
+        <select id="eta_filter" name="eta" class="rounded border border-slate-300 px-2 py-1">
+            <option value="">Today and later</option>
+            <option value="week" @selected($eta === 'week')>Next 7 days</option>
+            <option value="passed" @selected($eta === 'passed')>Passed</option>
+            <option value="all" @selected($eta === 'all')>All</option>
+        </select></div>
+    <button class="rounded border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100">Show</button>
+</form>
 
 <div class="flex flex-wrap items-start justify-between gap-2">
     @include('partials.department-filter')
     <form id="export_form" method="GET" action="{{ route('leads.export') }}" class="mb-3 flex flex-wrap items-center gap-2 text-sm">
         <button id="export_selected" disabled class="rounded border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">Export selected</button>
-        <span id="export_count" class="text-xs text-slate-500">Tick leads below to export them.</span>
+        <span id="export_count" class="text-xs text-slate-500">Tick contacts below to export them.</span>
         <a href="{{ route('leads.export', request()->only('status', 'department')) }}" class="text-xs text-sky-700 underline">or export all shown</a>
     </form>
 </div>
 
 <nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
-    <a href="{{ route('leads.index', array_filter(['department' => request('department')])) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>
-    @foreach (\App\Enums\LeadStatus::cases() as $case)
-        <a href="{{ route('leads.index', array_filter(['status' => $case->value, 'department' => request('department')])) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => $status === $case, 'bg-white border border-slate-200' => $status !== $case])>{{ $case->label() }}</a>
+    @php($keep = array_filter(request()->only('department', 'q', 'eta')))
+    <a href="{{ route('leads.index', $keep) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>
+    @foreach (array_filter(\App\Enums\LeadStatus::cases(), fn ($c) => $c !== \App\Enums\LeadStatus::Manual) as $case)
+        <a href="{{ route('leads.index', ['status' => $case->value] + $keep) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => $status === $case, 'bg-white border border-slate-200' => $status !== $case])>{{ $case->label() }}</a>
     @endforeach
 </nav>
 
-<div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-    <table class="w-full text-left text-sm">
-        <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-            <tr><th class="w-8 px-3 py-2"><input type="checkbox" id="export_all" aria-label="Tick every lead on this page"></th><th class="px-3 py-2">Email</th><th class="px-3 py-2">Contact / vessel</th><th class="px-3 py-2">Company</th><th class="px-3 py-2">Department</th><th class="px-3 py-2">From</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Emails</th><th class="px-3 py-2">Added</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
-        </thead>
-        <tbody>
-        @forelse ($leads as $lead)
-            {{-- The next email only waits on time once the one before it was sent. --}}
-            @php($next = $lead->messages->first(fn ($m) => $m->status->value === 'scheduled'
-                && ($m->step === 1 || $lead->messages->firstWhere('step', $m->step - 1)?->status->value === 'sent')))
-            @php($problems = $lead->messages->filter(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true)))
-            <tr class="border-b border-slate-100 align-top">
-                <td class="px-3 py-2"><input type="checkbox" name="ids[]" value="{{ $lead->id }}" form="export_form" aria-label="Export {{ $lead->email }}"></td>
-                <td class="px-3 py-2"><a href="{{ route('leads.show', $lead) }}" class="text-sky-700 underline">{{ $lead->email }}</a><span class="block text-xs text-slate-500">See / edit emails</span></td>
-                <td class="px-3 py-2">{{ $lead->name }}@if ($lead->vessel)<span class="block text-xs text-slate-500">{{ $lead->vessel }}</span>@endif</td>
-                <td class="px-3 py-2">{{ $lead->company }}</td>
-                <td class="px-3 py-2">{{ $lead->department?->name }}</td>
-                <td class="px-3 py-2">{{ $lead->mailbox->label() }}</td>
-                <td class="px-3 py-2">{{ $lead->status->label() }}</td>
-                <td class="px-3 py-2">
-                    @if ($lead->messages->isEmpty()) {{-- made by New email: no sequence --}}
-                        One-off email
-                    @else
-                        {{ $lead->messages->where('status.value', 'sent')->count() }} of 3 sent
-                    @endif
-                    @if ($next && $lead->status->value === 'active')
-                        <span class="block text-xs text-slate-500">Next: email {{ $next->step }}, {{ $next->due_at->format('j M, H:i') }}</span>
-                    @endif
-                    @foreach ($problems as $m)
-                        <span class="mt-1 block text-xs {{ $m->status->value === 'unknown' ? 'text-amber-700' : 'text-red-700' }}">
-                            Email {{ $m->step }} {{ $m->status->value === 'unknown' ? 'may have been sent' : 'not sent' }}: {{ $m->error }}
-                        </span>
-                        <span class="mt-1 block">@include('partials.problem-actions', ['m' => $m])</span>
-                    @endforeach
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap">{{ $lead->created_at->format('j M Y, H:i') }}</td>
-                <td class="px-3 py-2">
-                    @if ($lead->status->value === 'active')
-                        <form method="POST" action="{{ route('leads.stop', $lead) }}" onsubmit="return confirm(@js('Stop all further emails to '.$lead->email.'?'))">
-                            @csrf
-                            <button class="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100">Stop</button>
-                        </form>
-                    @endif
-                </td>
-            </tr>
-        @empty
-            <tr><td colspan="10" class="px-3 py-6 text-center text-slate-500">No leads here.</td></tr>
-        @endforelse
-        </tbody>
-    </table>
+<div class="space-y-2">
+@forelse ($calls as $call)
+    @php($days = (int) today()->diffInDays($call->eta->copy()->startOfDay(), false))
+    @php($visit = $visits[$call->id] ?? 1)
+    <details class="rounded-lg border border-slate-200 bg-white" @if ($calls->count() <= 3 || request('q')) open @endif>
+        <summary class="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+            <span class="font-medium">{{ $call->vessel }}
+                @if ($visit > 1)<span class="ml-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-normal text-violet-800">{{ $visit }}{{ [2 => 'nd', 3 => 'rd'][$visit] ?? 'th' }} time</span>@endif
+            </span>
+            <span>ETA {{ $call->eta->format('j M Y, H:i') }}
+                <span @class(['text-xs', 'text-red-700' => $days < 0, 'text-amber-700' => $days >= 0 && $days <= 2, 'text-slate-500' => $days > 2])>{{ $days < 0 ? 'passed' : ($days === 0 ? 'today' : "in {$days} ".Str::plural('day', $days)) }}</span>
+            </span>
+            <span class="text-slate-600">{{ $call->company }}</span>
+            <span class="ml-auto text-xs text-slate-600">{{ $call->leads->count() }} {{ Str::plural('contact', $call->leads->count()) }}:
+                {{ $call->leads->countBy(fn ($l) => $l->status->label())->map(fn ($n, $label) => "{$n} ".mb_strtolower($label))->implode(', ') }}</span>
+        </summary>
+        <div class="border-t border-slate-200">
+            <div class="flex flex-wrap items-center gap-3 px-4 py-2 text-xs text-slate-600">
+                <label class="flex items-center gap-1"><input type="checkbox" data-tick-call aria-label="Tick every contact of {{ $call->vessel }}"> Tick all</label>
+                @if ($call->country)<span>{{ $call->country }}</span>@endif
+                @if ($call->listed_on)<span>Listed {{ $call->listed_on }}@if ($call->note), {{ $call->note }}@endif</span>@endif
+                <form method="POST" action="{{ route('vessels.eta', $call) }}" class="ml-auto flex items-center gap-1">
+                    @csrf
+                    @method('PUT')
+                    <label for="eta_{{ $call->id }}">Change ETA</label>
+                    <input id="eta_{{ $call->id }}" name="eta" type="datetime-local" value="{{ $call->eta->format('Y-m-d\TH:i') }}" required class="rounded border border-slate-300 px-1 py-0.5">
+                    <button class="rounded border border-slate-300 px-2 py-0.5 hover:bg-slate-100">Save</button>
+                </form>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="px-3 py-1.5"><span class="sr-only">Export</span></th><th class="px-3 py-1.5">Email / phone</th><th class="px-3 py-1.5">Contact</th><th class="px-3 py-1.5">Department</th><th class="px-3 py-1.5">Status</th><th class="px-3 py-1.5">Emails</th><th class="px-3 py-1.5"><span class="sr-only">Actions</span></th></tr></thead>
+                    <tbody>@each('leads._contact', $call->leads, 'lead')</tbody>
+                </table>
+            </div>
+        </div>
+    </details>
+@empty
+    <p class="rounded-lg border border-slate-200 bg-white px-3 py-6 text-center text-sm text-slate-500">No vessels here.</p>
+@endforelse
 </div>
-<div class="mt-4">{{ $leads->links() }}</div>
+<div class="mt-4">{{ $calls->links() }}</div>
+
+@if ($others->isNotEmpty())
+    <h2 class="mb-2 mt-6 font-medium">Contacts without a vessel <span class="text-sm font-normal text-slate-500">(custom emails and older leads)</span></h2>
+    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="px-3 py-1.5"><span class="sr-only">Export</span></th><th class="px-3 py-1.5">Email / phone</th><th class="px-3 py-1.5">Contact / company</th><th class="px-3 py-1.5">Department</th><th class="px-3 py-1.5">Status</th><th class="px-3 py-1.5">Emails</th><th class="px-3 py-1.5"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>@each('leads._contact', $others, 'lead')</tbody>
+        </table>
+    </div>
+@endif
+@php($connected = $mailboxes->filter->isConnected())
+@php($emailOpen = $errors->hasAny(['to', 'subject', 'body', 'mailbox']) || old('subject') !== null)
+<dialog id="email_dialog" aria-labelledby="email_title" class="m-auto w-full max-w-xl rounded-lg border border-slate-200 p-0 backdrop:bg-slate-900/40">
+    <form method="POST" action="{{ route('emails.store') }}" class="space-y-3 p-4">
+        @csrf
+        <h2 id="email_title" class="font-medium">Custom email</h2>
+        <p class="text-xs text-slate-500">One email, sent right away, with no follow-ups. A contact's sequence carries on as before. An unsubscribe line is added at the end.</p>
+        @if ($connected->isEmpty())
+            <p class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">No mailbox is connected. Connect one in Settings first.</p>
+        @endif
+        <input type="hidden" name="lead_id" id="email_lead" value="{{ old('lead_id') }}">
+        <div>
+            <label for="email_to" class="mb-1 block text-sm">To <span id="email_to_help" class="text-xs text-slate-500">(pick a contact or type any address)</span></label>
+            <input id="email_to" name="to" type="email" list="email_addresses" value="{{ old('to') }}" required maxlength="255" autocomplete="off" class="{{ $input }}">
+            <datalist id="email_addresses">@foreach ($addresses as $address)<option value="{{ $address }}">@endforeach</datalist>
+        </div>
+        @if ($connected->count() > 1)
+            <div>
+                <label for="email_mailbox" class="mb-1 block text-sm">Send from</label>
+                <select id="email_mailbox" name="mailbox" class="{{ $input }}">
+                    @foreach ($connected as $mb)
+                        <option value="{{ $mb->key }}" @selected(old('mailbox') === $mb->key)>{{ $mb->label() }} ({{ $mb->address }})</option>
+                    @endforeach
+                </select>
+            </div>
+        @endif
+        <div>
+            <label for="email_subject" class="mb-1 block text-sm">Subject</label>
+            <input id="email_subject" name="subject" value="{{ old('subject') }}" required maxlength="200" class="{{ $input }}">
+        </div>
+        <div>
+            <label for="email_body" class="mb-1 block text-sm">Text</label>
+            <textarea id="email_body" name="body" rows="9" required maxlength="20000" class="{{ $input }} font-mono">{{ old('body') }}</textarea>
+        </div>
+        <div class="flex items-center gap-3">
+            <button class="rounded bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800" @disabled($connected->isEmpty())>Send now</button>
+            <button type="button" id="email_cancel" class="rounded border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">Cancel</button>
+        </div>
+    </form>
+</dialog>
 <script>
-    // "Export selected" is usable only with ticked leads; the header box ticks the whole page.
+    // "Custom email" opens the popup empty; a contact's "Email" button opens it for that contact (the address is then fixed).
     (() => {
-        const boxes = [...document.querySelectorAll('input[name="ids[]"]')], all = document.getElementById('export_all');
+        const dialog = document.getElementById('email_dialog'), lead = document.getElementById('email_lead');
+        const to = document.getElementById('email_to'), help = document.getElementById('email_to_help');
+        const open = (leadId, address) => {
+            lead.value = leadId;
+            if (address !== null) to.value = address;
+            to.readOnly = leadId !== '';
+            help.hidden = leadId !== '';
+            dialog.showModal();
+            (leadId === '' && to.value === '' ? to : document.getElementById('email_subject')).focus();
+        };
+        document.querySelectorAll('[data-email]').forEach(b => b.addEventListener('click', () => open(b.dataset.email ?? '', b.dataset.to ?? '')));
+        document.getElementById('email_cancel').addEventListener('click', () => dialog.close());
+        if (@js($emailOpen)) open(lead.value, null); // a refused send comes back with what was typed
+    })();
+</script>
+<script>
+    // "Export selected" is usable only with ticked contacts; "Tick all" ticks one vessel's contacts.
+    (() => {
+        const boxes = [...document.querySelectorAll('input[name="ids[]"]')];
         const button = document.getElementById('export_selected'), note = document.getElementById('export_count');
         const update = () => {
             const n = boxes.filter(b => b.checked).length;
             button.disabled = n === 0;
-            note.textContent = n === 0 ? 'Tick leads below to export them.' : `${n} ${n === 1 ? 'lead' : 'leads'} ticked.`;
-            if (all) { all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+            note.textContent = n === 0 ? 'Tick contacts below to export them.' : `${n} ${n === 1 ? 'contact' : 'contacts'} ticked.`;
         };
         boxes.forEach(b => b.addEventListener('change', update));
-        all?.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); update(); });
+        document.querySelectorAll('[data-tick-call]').forEach(all => all.addEventListener('change', () => {
+            all.closest('details').querySelectorAll('input[name="ids[]"]').forEach(b => b.checked = all.checked);
+            update();
+        }));
         update();
     })();
 </script>

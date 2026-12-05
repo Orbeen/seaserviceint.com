@@ -92,6 +92,18 @@ If you would prefer not to receive further emails from us, simply reply \"STOP\"
         $this->assertStringNotContainsString('tok123', $out['body']); // the link lives in the List-Unsubscribe header
     }
 
+    public function test_an_email_with_a_name_the_app_does_not_fill_is_not_sent(): void
+    {
+        $lead = $this->lead();
+        SequenceStep::where('position', 1)->update(['body' => 'MV {vessel} at {{port}}, {{company}}']);
+
+        $this->assertSame(0, $this->run_());
+        $this->assertCount(0, $this->office->sent);
+        $m = $this->step($lead, 1);
+        $this->assertSame(MessageStatus::Failed, $m->status);
+        $this->assertStringContainsString('still has {vessel}, {{port}} in it', $m->error);
+    }
+
     public function test_first_email_goes_on_next_run(): void
     {
         $lead = $this->lead();
@@ -104,14 +116,14 @@ If you would prefer not to receive further emails from us, simply reply \"STOP\"
         $this->assertSame('Hello Rahim', $mail->subject);
         $this->assertNull($mail->inReplyTo);
         $this->assertSame(route('unsubscribe', $lead->unsubscribe_token), $mail->unsubscribeUrl);
-        $this->assertMatchesRegularExpression('/^<[0-9a-f-]{36}@seaservint\.com>$/', $mail->messageId);
+        $this->assertMatchesRegularExpression('/^<[0-9a-f-]{36}@seaserviceint\.com>$/', $mail->messageId);
 
         $m = $this->step($lead, 1);
         $this->assertSame(MessageStatus::Sent, $m->status);
         $this->assertSame($mail->messageId, $m->message_id);
         $this->assertSame('office-thread-1', $m->thread_id);
         $this->assertSame('Hello Rahim', $m->subject);
-        $this->assertSame('office@seaservint.com', $m->from_address);
+        $this->assertSame('operations@seaserviceint.com', $m->from_address);
         $this->assertSame('2026-12-01 10:00', $m->sent_at->format('Y-m-d H:i'));
         $this->assertSame(0, $this->office->fetchCount, 'email 1 needs no reply check');
     }

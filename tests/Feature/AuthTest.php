@@ -12,7 +12,7 @@ class AuthTest extends TestCase
 
     public function test_privacy_page_is_public(): void
     {
-        $this->get('/privacy')->assertOk()->assertSee('Gmail data is not sold');
+        $this->get('/privacy')->assertOk()->assertSee('operations@seaserviceint.com');
     }
 
     public function test_guest_is_sent_to_login(): void

@@ -184,6 +184,16 @@ class OfficeTransportTest extends TestCase
         $this->assertStringContainsString('Message-ID: <abc-2@seaservint.com>', (string) $sentFolder->getMessages()[0]);
     }
 
+    public function test_empty_sent_folder_setting_keeps_no_copy(): void
+    {
+        config(['mailboxes.office.sent_folder' => '']);
+        $sentFolder = new FakeFolder('INBOX.Sent');
+        $t = $this->office(imap: new FakeMailbox(folders: [new FakeFolder('INBOX'), $sentFolder]));
+
+        $this->assertSame('<abc-2@seaservint.com>', $t->send(Mailbox::where('key', 'office')->sole(), $this->outgoing())->messageId);
+        $this->assertCount(0, $sentFolder->getMessages());
+    }
+
     public function test_agency_mailbox_connects_with_its_own_settings_and_hides_its_password(): void
     {
         config(['mailboxes.agency.password' => 'agency-pw-123']);

@@ -92,7 +92,7 @@ class GmailTest extends TestCase
         config(['mailboxes.gmail.client_id' => null]);
         $this->actingAs(User::factory()->create());
 
-        $this->get('/gmail/connect')->assertRedirect('/settings')->assertSessionHas('error');
+        $this->get('/gmail/connect')->assertRedirect('/settings/other')->assertSessionHas('error');
     }
 
     public function test_callback_with_wrong_state_is_rejected(): void
@@ -100,7 +100,7 @@ class GmailTest extends TestCase
         Http::fake();
         $this->actingAs(User::factory()->create())->withSession(['gmail_oauth_state' => 'right-state']);
 
-        $this->get('/gmail/callback?state=wrong-state&code=abc')->assertRedirect('/settings')->assertSessionHas('error');
+        $this->get('/gmail/callback?state=wrong-state&code=abc')->assertRedirect('/settings/other')->assertSessionHas('error');
 
         Http::assertNothingSent();
         $this->assertNull($this->gmail()->secret);
@@ -114,7 +114,7 @@ class GmailTest extends TestCase
         ]);
         $this->actingAs(User::factory()->create())->withSession(['gmail_oauth_state' => 'right-state']);
 
-        $this->get('/gmail/callback?state=right-state&code=the-code')->assertRedirect('/settings')->assertSessionHas('status');
+        $this->get('/gmail/callback?state=right-state&code=the-code')->assertRedirect('/settings/other')->assertSessionHas('status');
 
         $this->assertSame('refresh-xyz', $this->gmail()->secret);
         $this->assertNotSame('refresh-xyz', DB::table('mailboxes')->where('key', 'gmail')->value('secret'));
@@ -132,7 +132,7 @@ class GmailTest extends TestCase
         ]);
         $this->actingAs(User::factory()->create())->withSession(['gmail_oauth_state' => 's']);
 
-        $this->get('/gmail/callback?state=s&code=c')->assertRedirect('/settings')
+        $this->get('/gmail/callback?state=s&code=c')->assertRedirect('/settings/other')
             ->assertSessionHas('error', fn ($e) => str_contains($e, 'someone.else@gmail.com') && str_contains($e, 'seaservint@gmail.com'));
 
         $this->assertNull($this->gmail()->secret);
@@ -155,7 +155,7 @@ class GmailTest extends TestCase
         Http::fake();
         $this->actingAs(User::factory()->create())->withSession(['gmail_oauth_state' => 's']);
 
-        $this->get('/gmail/callback?state=s&error=access_denied')->assertRedirect('/settings')->assertSessionHas('error');
+        $this->get('/gmail/callback?state=s&error=access_denied')->assertRedirect('/settings/other')->assertSessionHas('error');
         Http::assertNothingSent();
     }
 

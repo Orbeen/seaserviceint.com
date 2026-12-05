@@ -10,10 +10,12 @@ enum LeadStatus: string
     case Bounced = 'bounced';
     case Unsubscribed = 'unsubscribed';
     case Stopped = 'stopped';
-    case Manual = 'manual'; // made by the New email page; has no sequence
+    case Manual = 'manual'; // a custom email to an address that is not in the list; hidden on Leads, has no sequence
+    case EtaPassed = 'eta_passed'; // the vessel's ETA day is over: nothing more is sent
+    case NoEmail = 'no_email'; // a contact with only a phone number
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return $this === self::EtaPassed ? 'ETA passed' : ucfirst(str_replace('_', ' ', $this->value));
     }
 }

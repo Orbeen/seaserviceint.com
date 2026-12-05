@@ -16,12 +16,16 @@ use App\Transport\SentMail;
 use App\Transport\Transports;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Throwable;
 
 /**
- * Sends due sequence emails, at most one per mailbox per run (cron: every minute).
+ * Sends due sequence emails (cron: every minute), one every `spacing_seconds` per mailbox,
+ * so a run sends one or two and the day's emails are spread evenly.
+ *
+ * A vessel's addresses get emails through its ETA day and nothing after it.
  *
  * Never twice: a row is claimed with one conditional update (scheduled → sending)
  * before anything goes out. When the result is unclear (connection lost, a crash,
@@ -35,6 +39,8 @@ class Sender
 {
     private const STALE_MINUTES = 10;
 
+    private const RUN_SECONDS = 50;
+
     private const COUNTED = ['sending', 'sent', 'unknown'];
 
     public function __construct(private Renderer $renderer, private Sync $sync) {}
@@ -42,6 +48,7 @@ class Sender
     /** @return int emails sent */
     public function run(): int
     {
+        $this->expireEta();
         $sent = 0;
         foreach (Mailbox::orderBy('key')->get() as $mailbox) {
             if (! $mailbox->isConnected()) {
@@ -49,10 +56,17 @@ class Sender
             }
             try {
                 $this->markStale($mailbox);
-                if ($mailbox->paused_until?->isFuture() || ! $this->hasRoom($mailbox)) {
-                    continue;
+                // shortcut: each mailbox may use ~50 s of the run, fine for one mailbox; give each its own cron entry if several send at volume
+                $deadline = now()->addSeconds(self::RUN_SECONDS);
+                while (($wait = $this->waitSeconds($mailbox)) !== null && now()->addSeconds($wait)->lte($deadline)) {
+                    if ($wait > 0) {
+                        Sleep::for($wait)->seconds();
+                    }
+                    if (! $this->sendNext($mailbox)) {
+                        break;
+                    }
+                    $sent++;
                 }
-                $sent += $this->sendNext($mailbox) ? 1 : 0;
             } catch (Throwable $e) {
                 report($e); // one mailbox's problem must not stop the other
             }
@@ -180,6 +194,9 @@ class Sender
         try {
             $message->refresh();
             $lead = $message->lead()->first();
+            if ($lead->vesselCall?->etaPassed()) { // checked again right before sending: the ETA may have been changed
+                $lead->halt(LeadStatus::EtaPassed);
+            }
             if ($lead->status !== LeadStatus::Active) {
                 $message->update(['status' => MessageStatus::Cancelled]);
 
@@ -234,7 +251,7 @@ class Sender
             to: $lead->email,
             subject: $content['subject'],
             body: $content['body'],
-            messageId: '<'.Str::uuid()->toString().'@seaservint.com>',
+            messageId: '<'.Str::uuid()->toString().'@seaserviceint.com>',
             inReplyTo: $earlier->last()?->message_id,
             references: $earlier->pluck('message_id')->filter()->values()->all(),
             threadId: $first?->thread_id,
@@ -268,10 +285,15 @@ class Sender
         }
         $content = $this->renderer->render($step, $lead, $firstSubject);
 
-        return [
+        $out = [
             'subject' => $ownSubject ? $message->override_subject : $content['subject'],
             'body' => $ownBody ? rtrim($message->override_body).Renderer::FOOTER : $content['body'],
         ];
+        if ($left = Renderer::unknown($out['subject'].' '.$out['body'])) {
+            throw new InvalidArgumentException("Email {$message->step} still has ".implode(', ', $left).' in it, which would go out as typed. Correct the text in Settings, then press Retry.');
+        }
+
+        return $out;
     }
 
     /**
@@ -336,16 +358,30 @@ class Sender
             ]);
     }
 
-    /** Daily limit (midnight, Bangladesh time) and minimum gap between sequence emails. */
-    private function hasRoom(Mailbox $mailbox): bool
+    /** Leads whose vessel's ETA day is over (Bangladesh time) get nothing more. */
+    private function expireEta(): void
     {
-        $rows = fn () => Message::where('mailbox_id', $mailbox->id)->whereNotNull('step');
+        Lead::where('status', LeadStatus::Active->value)
+            ->whereHas('vesselCall', fn ($q) => $q->where('eta', '<', today()))
+            ->get()->each->halt(LeadStatus::EtaPassed);
+    }
 
+    /**
+     * Seconds until this mailbox may send its next sequence email; null when it may not today
+     * (paused, or the daily limit since midnight Bangladesh time is reached).
+     */
+    private function waitSeconds(Mailbox $mailbox): ?int
+    {
+        if ($mailbox->paused_until?->isFuture()) {
+            return null;
+        }
+        $rows = fn () => Message::where('mailbox_id', $mailbox->id)->whereNotNull('step');
         if ($rows()->whereIn('status', self::COUNTED)->where('claimed_at', '>=', today())->count() >= $mailbox->daily_limit) {
-            return false;
+            return null;
         }
         $last = $rows()->max('claimed_at');
+        $free = $last === null ? now() : Carbon::parse($last)->addSeconds((int) config('mailboxes.spacing_seconds'));
 
-        return $last === null || Carbon::parse($last)->lte(now()->subMinutes((int) config('mailboxes.spacing_minutes')));
+        return max(0, (int) ceil(now()->diffInSeconds($free, false)));
     }
 }

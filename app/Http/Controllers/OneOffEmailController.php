@@ -3,28 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Leads\OneOffEmail;
-use App\Models\Department;
 use App\Models\Mailbox;
 use App\Transport\MailNotSent;
 use App\Transport\MailOutcomeUnknown;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 
 class OneOffEmailController extends Controller
 {
-    public function create(): View
-    {
-        return view('emails.create', [
-            'mailboxes' => Mailbox::orderBy('key')->get()->filter->isConnected(),
-            'departments' => Department::orderBy('name')->get(),
-        ]);
-    }
-
     public function store(Request $request, OneOffEmail $email): RedirectResponse
     {
         try {
-            $message = $email->send($request->only('mailbox', 'to', 'company', 'department_id', 'subject', 'body'));
+            // The popup shows the mailbox choice only when more than one is connected.
+            $message = $email->send($request->only('lead_id', 'to', 'company', 'department_id', 'subject', 'body')
+                + ['mailbox' => $request->input('mailbox') ?? Mailbox::orderBy('key')->get()->first->isConnected()?->key]);
         } catch (MailNotSent $e) {
             return back()->withInput()->with('error', 'Not sent: '.$e->getMessage());
         } catch (MailOutcomeUnknown $e) {

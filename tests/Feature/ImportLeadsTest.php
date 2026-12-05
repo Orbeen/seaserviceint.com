@@ -101,7 +101,7 @@ class ImportLeadsTest extends TestCase
     {
         $this->paste('a@x.test, X')->assertSessionHasNoErrors();
 
-        $this->paste("A@x.test, X\noffice@seaservint.com, X")->assertSessionHasErrors('leads');
+        $this->paste("A@x.test, X\noperations@seaserviceint.com, X")->assertSessionHasErrors('leads');
         $this->assertSame(['Line 1: This email is already a lead.', 'Line 2: This is one of our own mailboxes.'], session('errors')->get('leads'));
         $this->assertSame(1, Lead::count());
     }
@@ -140,9 +140,9 @@ buy@x.test, Blue, Purchasing
 none@x.test, Grey")->assertSessionHasNoErrors();
         $ops = Department::named('operations');
 
-        $this->get('/leads?department='.$ops->id)->assertOk()->assertSee('ops@x.test')->assertDontSee('buy@x.test')->assertDontSee('none@x.test');
-        $this->get('/leads?department=none')->assertOk()->assertSee('none@x.test')->assertDontSee('ops@x.test')->assertDontSee('buy@x.test');
-        $this->get('/leads?department=none&status=replied')->assertOk()->assertDontSee('none@x.test');
+        $this->get('/leads?department='.$ops->id)->assertOk()->assertSee('ops@x.test')->assertDontSee('aria-label="Export buy@x.test"', false)->assertDontSee('aria-label="Export none@x.test"', false);
+        $this->get('/leads?department=none')->assertOk()->assertSee('none@x.test')->assertDontSee('aria-label="Export ops@x.test"', false)->assertDontSee('aria-label="Export buy@x.test"', false);
+        $this->get('/leads?department=none&status=replied')->assertOk()->assertDontSee('aria-label="Export none@x.test"', false);
         $this->get('/leads')->assertOk()->assertSee('ops@x.test')->assertSee('buy@x.test')->assertSee('none@x.test');
     }
 

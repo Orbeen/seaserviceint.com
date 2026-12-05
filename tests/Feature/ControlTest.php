@@ -204,7 +204,7 @@ class ControlTest extends TestCase
         $this->signIn();
         $office = Mailbox::where('key', 'office')->sole();
 
-        $this->post("/settings/mailboxes/{$office->id}/test")->assertRedirect('/settings')->assertSessionHas('status');
+        $this->post("/settings/mailboxes/{$office->id}/test")->assertRedirect('/settings/other')->assertSessionHas('status');
 
         $this->office->testError = new RuntimeException('Reading (IMAP): login failed');
         $this->post("/settings/mailboxes/{$office->id}/test")->assertSessionHas('error', fn ($e) => str_contains($e, 'login failed'));
@@ -216,7 +216,7 @@ class ControlTest extends TestCase
         $this->lead('a@example.com');
         $this->lead('b@example.com')->halt(LeadStatus::Stopped);
 
-        $this->get('/leads?status=stopped')->assertOk()->assertSee('b@example.com')->assertDontSee('a@example.com');
+        $this->get('/leads?status=stopped')->assertOk()->assertSee('b@example.com')->assertDontSee('aria-label="Export a@example.com"', false);
         $this->get('/leads?status=nonsense')->assertOk()->assertSee('a@example.com')->assertSee('b@example.com');
     }
 

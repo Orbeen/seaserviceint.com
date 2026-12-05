@@ -76,22 +76,36 @@ class RepliesPageTest extends TestCase
         $this->get('/replies')->assertRedirect('/login');
     }
 
-    public function test_list_shows_leads_with_real_replies_unread_first(): void
+    public function test_inbox_shows_unread_replies_on_top_and_counts_them_in_the_menu(): void
     {
+        $call = app(\App\Leads\CreateVesselCall::class)->handle(['vessel' => 'MV Star', 'eta' => '2026-12-09 08:00', 'contacts' => [['email' => 'unread@example.com']]]);
+        $this->travel(4)->minutes();
+        app(Sender::class)->run();
+        $unread = $call->leads()->sole();
         $read = $this->leadWithFirstEmail('read@example.com');
-        $unread = $this->leadWithFirstEmail('unread@example.com');
         $auto = $this->leadWithFirstEmail('away@example.com');
-        $this->reply($read)->update(['read_at' => now()]);
-        $this->travel(1)->minutes();
-        $this->reply($unread, ['body' => 'Call me']);
+        $old = $this->reply($read, ['remoteId' => 'INBOX:7:11', 'subject' => 'Old answer']);
+        $old->update(['read_at' => now()]);
+        $new = $this->reply($unread, ['remoteId' => 'INBOX:7:12', 'body' => 'Call me']);
         $this->reply($auto, ['isAutoReply' => true]);
-        $this->travel(1)->minutes();
-        $this->reply($read, ['body' => 'Older thread, newer reply'])->update(['read_at' => now()]);
+        $this->reply($read, ['remoteId' => '[Gmail]/Spam:7:13'])->update(['read_at' => now()]); // the same number in another folder is another email
+        $this->office->inboxPage = ['mails' => [
+            ['id' => '13', 'from' => 'news@shop.test', 'subject' => 'Plain mail', 'date' => null],
+            ['id' => '12', 'from' => 'unread@example.com', 'subject' => 'Live copy of the unread reply', 'date' => null],
+            ['id' => '11', 'from' => 'read@example.com', 'subject' => 'Old answer', 'date' => null],
+        ], 'next' => null];
 
-        $this->get('/replies')->assertOk()
-            ->assertSeeInOrder(['unread@example.com', 'read@example.com'])
-            ->assertSee('Call me')
-            ->assertDontSee('away@example.com');
+        $this->get('/replies')->assertRedirect('/inbox');
+        $this->get('/inbox/office')->assertOk()
+            ->assertSee('Inbox (1)')->assertDontSee('>Replies<', false)
+            ->assertSeeInOrder(['Unread replies (1)', 'MV Star · General', 'Call me', 'Plain mail', 'Old answer'])
+            ->assertDontSee('Live copy of the unread reply')->assertDontSee('away@example.com')
+            ->assertSee(route('replies.show', $read), false)   // a read reply in the live list opens its conversation
+            ->assertSee(route('inbox.show', ['mailbox' => 'office', 'id' => '13']), false);
+
+        $this->get("/replies/{$unread->id}")->assertOk()->assertSee('MV Star')->assertSee('← Inbox');
+        $this->assertNotNull($new->fresh()->read_at);
+        $this->get('/inbox/office')->assertDontSee('Unread replies (')->assertDontSee('Inbox (')->assertSee('Live copy of the unread reply');
     }
 
     public function test_opening_a_thread_marks_it_read(): void
@@ -113,7 +127,7 @@ class RepliesPageTest extends TestCase
             ->assertDontSee('<script>alert(1)</script>', false)
             ->assertDontSee('<img src=x', false)
             ->assertSee('&lt;script&gt;', false);
-        $this->get('/replies')->assertDontSee('<script>alert(1)</script>', false);
+        $this->get('/inbox/office')->assertDontSee('<script>alert(1)</script>', false);
     }
 
     public function test_answer_uses_the_receiving_mailbox_sender_and_thread(): void
@@ -136,7 +150,7 @@ class RepliesPageTest extends TestCase
 
         $stored = $lead->messages()->where('direction', 'out')->whereNull('step')->sole();
         $this->assertSame(MessageStatus::Sent, $stored->status);
-        $this->assertSame('office@seaservint.com', $stored->from_address);
+        $this->assertSame('operations@seaserviceint.com', $stored->from_address);
         $this->assertSame($mail->messageId, $stored->message_id);
     }
 
@@ -221,18 +235,5 @@ class RepliesPageTest extends TestCase
 
         $this->post("/replies/{$lead->id}", ['body' => 'Hi'])->assertSessionHasErrors('body');
         $this->assertCount(1, $this->office->sent);
-    }
-
-    public function test_replies_page_filters_by_department(): void
-    {
-        $dept = \App\Models\Department::create(['name' => 'Operations']);
-        $ops = $this->leadWithFirstEmail('ops@example.com');
-        $ops->update(['department_id' => $dept->id]);
-        $other = $this->leadWithFirstEmail('other@example.com');
-        $this->reply($ops);
-        $this->reply($other);
-
-        $this->get('/replies?department='.$dept->id)->assertOk()->assertSee('ops@example.com')->assertDontSee('other@example.com')->assertSee('Operations');
-        $this->get('/replies?department=none')->assertOk()->assertSee('other@example.com')->assertDontSee('ops@example.com');
     }
 }

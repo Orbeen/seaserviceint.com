@@ -4,10 +4,10 @@ namespace App\Leads;
 
 use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
-use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\Message;
+use App\Sequence\Renderer;
 use App\Transport\MailNotSent;
 use App\Transport\MailOutcomeUnknown;
 use App\Transport\OutgoingMail;
@@ -20,9 +20,9 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * The "New email" page: one email, typed by hand, sent right away from the chosen mailbox.
- * It is stored as a message of a lead (a new lead gets status "manual"), so replies are
- * matched and shown on Replies. It never touches the lead's scheduled sequence emails,
+ * The "Custom email" popup on Leads: one email, typed by hand, sent right away. It goes to one
+ * contact of the list (lead_id) or to any address. It is stored as a message of a lead, so replies
+ * are matched; an address that is not in the list gets a hidden lead with status "manual". It never touches the lead's scheduled sequence emails,
  * carries the unsubscribe line, and is not counted in the daily limit.
  *
  * Like an answer on Replies: saved as `sending` first; a refused send removes the row
@@ -34,17 +34,21 @@ class OneOffEmail
 
     private static function fullBody(string $body, Lead $lead): string
     {
-        return rtrim($body).\App\Sequence\Renderer::FOOTER;
+        return rtrim($body).Renderer::FOOTER;
     }
 
     /**
-     * @param  array{mailbox?: mixed, to?: mixed, company?: mixed, department_id?: mixed, subject?: mixed, body?: mixed}  $data
+     * @param  array{mailbox?: mixed, lead_id?: mixed, to?: mixed, company?: mixed, department_id?: mixed, subject?: mixed, body?: mixed}  $data
      *
      * @throws ValidationException|MailNotSent|MailOutcomeUnknown
      */
     public function send(array $data): Message
     {
-        $data['to'] = mb_strtolower(trim((string) ($data['to'] ?? '')));
+        $chosen = is_numeric($data['lead_id'] ?? null) ? Lead::whereNotNull('email')->find((int) $data['lead_id']) : null;
+        if (filled($data['lead_id'] ?? null) && $chosen === null) {
+            throw ValidationException::withMessages(['to' => 'That contact is no longer in the list.']);
+        }
+        $data['to'] = $chosen?->email ?? mb_strtolower(trim((string) ($data['to'] ?? '')));
         $data['company'] = trim((string) ($data['company'] ?? '')) ?: null;
         $data['department_id'] = ($data['department_id'] ?? '') === '' ? null : $data['department_id'];
         $own = Mailbox::pluck('address')->map(fn ($a) => mb_strtolower($a))->all();
@@ -66,7 +70,10 @@ class OneOffEmail
             throw ValidationException::withMessages(['mailbox' => "The {$mailbox->label()} mailbox is not connected."]);
         }
 
-        $lead = Lead::where('email', $v['to'])->first();
+        $lead = $chosen ?? Lead::where('email', $v['to'])->latest('id')->first();
+        if (Lead::where('email', $v['to'])->where('status', LeadStatus::Unsubscribed->value)->exists()) {
+            throw ValidationException::withMessages(['to' => "{$v['to']} has unsubscribed; no more emails go there."]);
+        }
         if ($lead && in_array($lead->status, [LeadStatus::Unsubscribed, LeadStatus::Bounced], true)) {
             throw ValidationException::withMessages(['to' => "{$lead->email} has {$lead->status->value}; no more emails go there."]);
         }
@@ -96,7 +103,7 @@ class OneOffEmail
                 to: $lead->email,
                 subject: $v['subject'],
                 body: self::fullBody($v['body'], $lead),
-                messageId: '<'.Str::uuid()->toString().'@seaservint.com>',
+                messageId: '<'.Str::uuid()->toString().'@seaserviceint.com>',
                 unsubscribeUrl: $unsubscribe,
             );
             $row = $lead->messages()->create([

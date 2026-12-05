@@ -48,7 +48,7 @@ class LeadEmailsTest extends TestCase
         $this->get('/leads')->assertSee(route('leads.show', $this->lead), false);
 
         $this->get(route('leads.show', $this->lead))->assertOk()
-            ->assertSee('office@seaservint.com')
+            ->assertSee('operations@seaserviceint.com')
             ->assertSee('cap@ocean.test')
             ->assertSee('Agency at Chittagong for Ocean Line')
             ->assertSee('Re: Agency at Chittagong for Ocean Line')

@@ -3,30 +3,134 @@
 namespace App\Http\Controllers;
 
 use App\Enums\LeadStatus;
+use App\Leads\CreateVesselCall;
 use App\Leads\ImportLeads;
+use App\Leads\VesselSheet;
 use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
+use App\Models\VesselCall;
+use App\Sequence\Sender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LeadController extends Controller
 {
     public function index(Request $request): View
     {
         $status = LeadStatus::tryFrom((string) $request->query('status'));
+        $eta = (string) $request->query('eta');
+        $q = trim((string) $request->query('q'));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+        $contacts = ['department', 'mailbox', 'messages' => fn ($m) => $m->whereNotNull('step')->orderBy('step')];
+        $matching = fn ($leads) => $leads->when($status, fn ($l) => $l->where('status', $status->value))->inDepartment($request->query('department'));
+
+        $calls = VesselCall::query()
+            ->when($q !== '', fn ($c) => $c->where(fn ($w) => $w->where('vessel', 'like', $like)->orWhere('company', 'like', $like)
+                ->orWhereHas('leads', fn ($l) => $l->where('email', 'like', $like))))
+            ->when($status || $request->filled('department'), fn ($c) => $c->whereHas('leads', $matching))
+            ->when($eta === '' || $eta === 'week', fn ($c) => $c->where('eta', '>=', today()))
+            ->when($eta === 'week', fn ($c) => $c->where('eta', '<', today()->addDays(8)))
+            ->when($eta === 'passed', fn ($c) => $c->where('eta', '<', today()))
+            ->with(['leads' => fn ($l) => $l->with($contacts)->orderBy('id')])
+            ->orderBy('eta', in_array($eta, ['passed', 'all'], true) ? 'desc' : 'asc')
+            ->paginate(30)
+            ->withQueryString();
+
+        // "2nd time": earlier arrivals of the same vessel, for the calls on this page only.
+        $earlier = VesselCall::whereIn('vessel_key', $calls->pluck('vessel_key')->unique())->get(['vessel_key', 'eta'])->groupBy('vessel_key');
+        $visits = $calls->mapWithKeys(fn ($call) => [$call->id => 1 + $earlier[$call->vessel_key]->filter(fn ($e) => $e->eta->lt($call->eta))->count()]);
 
         return view('leads.index', [
-            'leads' => $this->filtered($request)
-                ->with(['mailbox', 'department', 'messages' => fn ($q) => $q->whereNotNull('step')->orderBy('step')])
-                ->paginate(50)
-                ->withQueryString(),
+            'calls' => $calls,
+            'visits' => $visits,
+            // shortcut: the newest 100 only, no paging; these are custom emails and leads from before vessels
+            'others' => $this->filtered($request)->whereNull('vessel_call_id')->where('status', '!=', LeadStatus::Manual->value)
+                ->when($q !== '', fn ($l) => $l->where(fn ($w) => $w->where('email', 'like', $like)->orWhere('company', 'like', $like)->orWhere('vessel', 'like', $like)))
+                ->with($contacts)->limit(100)->get(),
             'mailboxes' => Mailbox::orderBy('key')->get(),
             'status' => $status,
+            'eta' => $eta,
+            // shortcut: the popup suggests the 500 newest addresses; any other one can still be typed
+            'addresses' => Lead::whereNotNull('email')->where('status', '!=', LeadStatus::Manual->value)->latest('id')->limit(500)->pluck('email')->unique()->values(),
             'departments' => Department::orderBy('name')->get(),
         ]);
+    }
+
+    /** The "Add a vessel" form: one arrival with its contacts. */
+    public function storeVessel(Request $request, CreateVesselCall $create): RedirectResponse
+    {
+        $data = $request->only('vessel', 'eta', 'company', 'country');
+        $data['contacts'] = collect($request->input('contacts', []))
+            ->filter(fn ($c) => is_array($c) && (filled($c['email'] ?? null) || filled($c['phone'] ?? null)))
+            ->map(fn ($c) => array_map(fn ($v) => $v === '' ? null : $v, $c))->values()->all();
+        $before = Lead::count();
+        $call = $create->handle($data);
+        $added = Lead::count() - $before;
+
+        return redirect()->route('leads.index', ['q' => $call->vessel])
+            ->with('status', "{$call->vessel}: {$added} ".Str::plural('contact', $added).' added.'.($added < count($data['contacts']) ? ' The rest were already there or unsubscribed earlier.' : ''));
+    }
+
+    /** The sheet upload: first a preview that saves nothing, then (confirm) the save. */
+    public function import(Request $request, VesselSheet $sheet): RedirectResponse|View
+    {
+        $request->validate(['sheet' => ['nullable', 'file', 'max:5120'], 'text' => ['nullable', 'string', 'max:5000000']]);
+        $text = $request->hasFile('sheet') ? (string) $request->file('sheet')->get() : (string) $request->input('text');
+        if (! mb_check_encoding($text, 'UTF-8')) {
+            $text = mb_convert_encoding($text, 'UTF-8', 'Windows-1252'); // a CSV saved by Excel
+        }
+        if (trim($text) === '') {
+            return redirect()->route('leads.index')->with('error', 'Choose a CSV file or paste the rows first.');
+        }
+        $read = $sheet->read($text);
+        if ($read['error'] !== null) {
+            return redirect()->route('leads.index')->with('error', $read['error']);
+        }
+        if (! $request->boolean('confirm')) {
+            return view('leads.import', ['read' => $read, 'text' => $text]);
+        }
+        try {
+            $saved = $sheet->save($read);
+        } catch (ValidationException $e) {
+            // "Back" from here is this POST-only address, which opens as a 404.
+            return redirect()->route('leads.index')->with('error', implode(' ', Arr::flatten($e->errors())));
+        }
+
+        return redirect()->route('leads.index')
+            ->with('status', "{$saved['contacts']} ".Str::plural('contact', $saved['contacts'])." added for {$saved['vessels']} ".Str::plural('vessel', $saved['vessels']).'.');
+    }
+
+    /** An empty sheet with the column titles and one example row. */
+    public function template(): StreamedResponse
+    {
+        return response()->streamDownload(function () {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['ETA', 'Vessel', 'Company', 'Phone:', 'Country', 'Department All', 'Department', 'Contact', 'Email', 'Lisitng Date', 'Lisitng Note', 'Pramary Department']);
+            fputcsv($out, [now()->addDays(7)->format('Y-m-d 14:00'), 'EXAMPLE VESSEL', 'Example Shipping Ltd', '+880 1700 000000', 'Bangladesh', 'Port Operations', 'Operations Department', 'Mr Rahim', 'ops@example.com, ops2@example.com', now()->format('j-M-y'), 'Company website', 'Operations Department']);
+            fclose($out);
+        }, 'seaserve-leads-sample.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /** A new ETA for an arrival; a later one restarts the sequences that stopped because the old ETA passed. */
+    public function updateEta(Request $request, VesselCall $call): RedirectResponse
+    {
+        $eta = Carbon::parse($request->validate(['eta' => ['required', 'date']])['eta']);
+        if (VesselCall::where('vessel_key', $call->vessel_key)->where('eta', $eta)->whereKeyNot($call->id)->exists()) {
+            return back()->with('error', "{$call->vessel} already has an arrival with that ETA.");
+        }
+        $restarted = $call->moveEta($eta);
+
+        return back()->with('status', "{$call->vessel}: ETA is now {$eta->format('j M Y, H:i')}."
+            .($restarted ? " Emails restarted for {$restarted} ".Str::plural('contact', $restarted).'.' : '')
+            .($call->etaPassed() ? ' That day is over, so no more emails go.' : ''));
     }
 
     /** The leads the page shows: newest first, with its status and department filters. */
@@ -41,12 +145,12 @@ class LeadController extends Controller
     }
 
     /** The leads on the page (same filters) as a CSV file that Excel opens. */
-    public function export(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function export(Request $request): StreamedResponse
     {
         $ids = $request->query('ids');
         $leads = $this->filtered($request)
             ->when(is_array($ids), fn ($q) => $q->whereIn('id', array_map('intval', array_filter($ids, fn ($id) => is_string($id) && ctype_digit($id)))))
-            ->with(['mailbox', 'department', 'messages' => fn ($q) => $q->orderBy('id')]);
+            ->with(['mailbox', 'department', 'vesselCall', 'messages' => fn ($q) => $q->orderBy('id')]);
         $time = fn ($t) => $t?->format('Y-m-d H:i') ?? '';
         // A cell starting like a formula would run when opened in Excel (the text comes from pasted lists and replies).
         $cell = fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'".$v : (string) $v;
@@ -54,15 +158,16 @@ class LeadController extends Controller
         return response()->streamDownload(function () use ($leads, $time, $cell) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Email', 'Company', 'Contact', 'Vessel', 'Department', 'Send from', 'Status', 'Email 1 sent', 'Email 2 sent', 'Email 3 sent', 'Replied', 'Last reply', 'Added']);
+            fputcsv($out, ['Email', 'Company', 'Contact', 'Vessel', 'Department', 'Send from', 'Status', 'Email 1 sent', 'Email 2 sent', 'Email 3 sent', 'Replied', 'Last reply', 'Added', 'ETA', 'Phone', 'Department as listed']);
             $leads->chunk(500, function ($chunk) use ($out, $time, $cell) {
                 foreach ($chunk as $lead) {
                     $sent = fn (int $step) => $time($lead->messages->first(fn ($m) => $m->step === $step && $m->status->value === 'sent')?->sent_at);
                     $replies = $lead->messages->filter(fn ($m) => $m->direction === 'in' && ! $m->is_auto);
                     fputcsv($out, array_map($cell, [
-                        $lead->email, $lead->company, $lead->name, $lead->vessel, $lead->department?->name, $lead->mailbox->address,
+                        $lead->email, $lead->company, $lead->name, $lead->vessel, $lead->department?->name ?? 'General', $lead->mailbox->address,
                         $lead->status->label(), $sent(1), $sent(2), $sent(3), $replies->isEmpty() ? 'No' : 'Yes',
                         strtok(trim((string) $replies->last()?->body), "\n") ?: '', $time($lead->created_at),
+                        $time($lead->vesselCall?->eta), $lead->phone, $lead->department_label,
                     ]));
                 }
             });
@@ -71,7 +176,7 @@ class LeadController extends Controller
     }
 
     /** One lead: where each of its emails goes and what it says, with editing for the ones not sent yet. */
-    public function show(Lead $lead, \App\Sequence\Sender $sender): View
+    public function show(Lead $lead, Sender $sender): View
     {
         $lead->load(['mailbox', 'department', 'sequenceDepartment']);
         $emails = $lead->messages()->with(['mailbox', 'lead'])->whereNotNull('step')->orderBy('step')->get()
@@ -80,6 +185,7 @@ class LeadController extends Controller
         return view('leads.show', ['lead' => $lead, 'emails' => $emails]);
     }
 
+    /** The older paste box (email, company, ...), no longer on the page: these leads have no vessel and no ETA. */
     public function store(Request $request, ImportLeads $import): RedirectResponse
     {
         $start = $request->validate(['start_at' => ['nullable', 'date_format:Y-m-d\TH:i', 'after:now', 'before:'.now()->addDays(60)->toDateTimeString()]], [
@@ -87,7 +193,7 @@ class LeadController extends Controller
             'start_at.before' => 'Pick a start time within the next 60 days.',
             'start_at.date_format' => 'Pick a date and a time for the start.',
         ])['start_at'] ?? null;
-        $start = $start ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d\TH:i', $start) : null; // the app's time zone: Bangladesh
+        $start = $start ? Carbon::createFromFormat('Y-m-d\TH:i', $start) : null; // the app's time zone: Bangladesh
 
         $leads = $import->handle((string) $request->input('leads'), $start)->load(['mailbox', 'sequenceDepartment']);
         $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());

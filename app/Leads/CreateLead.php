@@ -7,6 +7,8 @@ use App\Enums\MessageStatus;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -24,7 +26,7 @@ class CreateLead
     /** @var array<int, ?int> department id (0 = none) => the set it gets */
     private array $sets = [];
 
-    /** @var array<int, \Illuminate\Database\Eloquent\Collection> set (0 = General) => its steps */
+    /** @var array<int, Collection> set (0 = General) => its steps */
     private array $steps = [];
 
     public function __construct(private MailboxPicker $picker) {}
@@ -72,7 +74,7 @@ class CreateLead
     }
 
     /** Saves a validated lead with its three scheduled emails; call inside a transaction. */
-    public function save(array $valid, Mailbox $mailbox, ?\Carbon\CarbonInterface $start = null): Lead
+    public function save(array $valid, Mailbox $mailbox, ?CarbonInterface $start = null): Lead
     {
         $departmentId = $valid['department_id'] ?? null;
         // Read once per request per set: a paste saves up to 1000 leads.
@@ -83,7 +85,10 @@ class CreateLead
         $steps = $this->steps[$set ?? 0] ??= SequenceStep::forSet($set)->orderBy('position')->get();
 
         $lead = Lead::create([
+            'vessel_call_id' => $valid['vessel_call_id'] ?? null,
             'email' => $valid['email'],
+            'phone' => $valid['phone'] ?? null,
+            'department_label' => $valid['department_label'] ?? null,
             'name' => $valid['name'] ?? null,
             'company' => $valid['company'] ?? null,
             'vessel' => $valid['vessel'] ?? null,

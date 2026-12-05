@@ -57,7 +57,7 @@ class ManualReply
             to: $inbound->from_address,
             subject: preg_match('/^\s*re\s*:/i', $subject) ? $subject : 'Re: '.$subject,
             body: $body,
-            messageId: '<'.Str::uuid()->toString().'@seaservint.com>',
+            messageId: '<'.Str::uuid()->toString().'@seaserviceint.com>',
             inReplyTo: $inbound->message_id,
             references: $earlierIds,
             threadId: $threadId,

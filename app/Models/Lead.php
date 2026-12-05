@@ -45,6 +45,36 @@ class Lead extends Model
         return $this->belongsTo(Department::class, 'sequence_department_id');
     }
 
+    public function vesselCall(): BelongsTo
+    {
+        return $this->belongsTo(VesselCall::class);
+    }
+
+    /** A real reply: stops this sequence and, for the same vessel call, every other address of the same department. */
+    public function replied(): void
+    {
+        if ($this->status === LeadStatus::Manual) {
+            return; // an address that only got a custom email has no sequence and stays out of the Leads list
+        }
+        $this->halt(LeadStatus::Replied);
+        if ($this->vessel_call_id !== null) {
+            // Also the ones the ETA already stopped: a later ETA must not restart a department that answered.
+            self::where('vessel_call_id', $this->vessel_call_id)->whereIn('status', [LeadStatus::Active->value, LeadStatus::EtaPassed->value])
+                ->when($this->department_id === null, fn ($q) => $q->whereNull('department_id'), fn ($q) => $q->where('department_id', $this->department_id))
+                ->get()->each->halt(LeadStatus::Replied);
+        }
+    }
+
+    /** Stops every sequence to this address, for every vessel; CreateVesselCall then never adds it again. */
+    public function unsubscribe(): void
+    {
+        $this->halt(LeadStatus::Unsubscribed);
+        if (filled($this->email)) {
+            self::where('email', $this->email)->where('status', '!=', LeadStatus::Unsubscribed->value)
+                ->get()->each->halt(LeadStatus::Unsubscribed);
+        }
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Mailbox;
+use App\Models\Message;
 use App\Transport\Transports;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,7 +11,7 @@ use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Throwable;
 
-/** The Inbox tab: each mailbox's inbox, read live (nothing stored, mail stays unread). */
+/** The Inbox tab: unread replies to our emails on top, then each mailbox's inbox read live (nothing stored, mail stays unread). */
 class InboxController extends Controller
 {
     public function home(): RedirectResponse
@@ -34,7 +35,17 @@ class InboxController extends Controller
             }
         }
 
-        return view('inbox.index', ['mailbox' => $box, 'mailboxes' => Mailbox::orderBy('key')->get(), 'result' => $result, 'error' => $error]);
+        $replies = fn () => Message::with(['lead.vesselCall', 'lead.department'])->where('direction', 'in')->where('is_auto', false);
+        // Live rows that are stored replies open the conversation instead. Office ids are "folder:validity:uid" (the list is the INBOX folder only), Gmail ids are the id itself.
+        $ids = array_column($result['mails'] ?? [], 'id');
+        $threads = $ids === [] ? collect() : $replies()->where('mailbox_id', $box->id)
+            ->where(fn ($q) => collect($ids)->each(fn ($id) => $q->orWhere('remote_id', $id)->orWhere('remote_id', 'like', 'INBOX:%:'.$id)))
+            ->get()->keyBy(fn (Message $m) => Str::afterLast($m->remote_id, ':'));
+
+        return view('inbox.index', [
+            'mailbox' => $box, 'mailboxes' => Mailbox::orderBy('key')->get(), 'result' => $result, 'error' => $error, 'threads' => $threads,
+            'unread' => $replies()->whereNull('read_at')->latest('received_at')->limit(200)->get(),
+        ]);
     }
 
     public function show(string $mailbox, string $id): View

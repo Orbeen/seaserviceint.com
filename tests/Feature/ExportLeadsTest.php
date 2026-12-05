@@ -51,9 +51,9 @@ class ExportLeadsTest extends TestCase
 
         $rows = $this->csv();
 
-        $this->assertSame(['Email', 'Company', 'Contact', 'Vessel', 'Department', 'Send from', 'Status', 'Email 1 sent', 'Email 2 sent', 'Email 3 sent', 'Replied', 'Last reply', 'Added'], $rows[0]);
+        $this->assertSame(['Email', 'Company', 'Contact', 'Vessel', 'Department', 'Send from', 'Status', 'Email 1 sent', 'Email 2 sent', 'Email 3 sent', 'Replied', 'Last reply', 'Added', 'ETA', 'Phone', 'Department as listed'], $rows[0]);
         $ops = collect($rows)->firstWhere(0, 'ops@ocean.test');
-        $this->assertSame(['ops@ocean.test', 'Ocean Line', 'Mr. Lee', 'MV Star', 'Operations', 'office@seaservint.com', 'Active', '2026-12-01 10:00', '', '', 'No', '', '2026-12-01 10:00'], $ops);
+        $this->assertSame(['ops@ocean.test', 'Ocean Line', 'Mr. Lee', 'MV Star', 'Operations', 'operations@seaserviceint.com', 'Active', '2026-12-01 10:00', '', '', 'No', '', '2026-12-01 10:00', '', '', ''], $ops);
         // A formula from a pasted list must not run when the file is opened.
         $this->assertSame("'=HYPERLINK(\"x\")", collect($rows)->firstWhere(0, 'buy@blue.test')[1]);
     }

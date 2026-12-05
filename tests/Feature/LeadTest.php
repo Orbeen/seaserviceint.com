@@ -175,7 +175,7 @@ class LeadTest extends TestCase
         $this->connectBoth();
         $this->writeTemplates();
 
-        $this->addLead(['email' => 'Office@Seaservint.com'])->assertSessionHasErrors('leads');
+        $this->addLead(['email' => 'Operations@Seaserviceint.com'])->assertSessionHasErrors('leads');
         $this->addLead(['email' => 'seaservint@gmail.com'])->assertSessionHasErrors('leads');
         $this->assertSame(0, Lead::count());
     }
@@ -205,6 +205,8 @@ class LeadTest extends TestCase
     public function test_settings_saves_templates_gaps_and_limits(): void
     {
         $this->put('/settings', $this->settingsPayload())->assertRedirect('/settings')->assertSessionHasNoErrors();
+        $this->assertSame(40, Mailbox::where('key', 'office')->value('daily_limit'), 'the emails tab leaves the limits alone');
+        $this->put('/settings/other', $this->settingsPayload())->assertRedirect('/settings/other')->assertSessionHasNoErrors();
 
         $this->assertSame([0, 3, 7], SequenceStep::orderBy('position')->pluck('day_offset')->all());
         $this->assertSame('Hello {{name}}', SequenceStep::where('position', 1)->value('subject'));
@@ -226,8 +228,8 @@ class LeadTest extends TestCase
     public function test_subject_must_be_one_line_and_limits_in_range(): void
     {
         $this->put('/settings', $this->settingsPayload(['subject_1' => "Hi\r\nBcc: x@evil.test"]))->assertSessionHasErrors('subject_1');
-        $this->put('/settings', $this->settingsPayload(['limit_gmail' => 0]))->assertSessionHasErrors('limit_gmail');
-        $this->put('/settings', $this->settingsPayload(['limit_office' => 51]))->assertSessionHasErrors('limit_office');
+        $this->put('/settings/other', $this->settingsPayload(['limit_gmail' => 0]))->assertSessionHasErrors('limit_gmail');
+        $this->put('/settings/other', $this->settingsPayload(['limit_office' => 2001]))->assertSessionHasErrors('limit_office');
     }
 
     private function settingsPayload(array $override = []): array

@@ -72,6 +72,6 @@
         @endif
     </section>
 @empty
-    <p class="text-sm text-slate-500">This lead has no sequence emails (it was written to from New email).</p>
+    <p class="text-sm text-slate-500">This lead has no sequence emails (it got a custom email only).</p>
 @endforelse
 @endsection

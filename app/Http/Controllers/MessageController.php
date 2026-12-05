@@ -4,9 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Enums\MessageStatus;
 use App\Models\Message;
-use Illuminate\Http\Request;
 use App\Sequence\Sender;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use InvalidArgumentException;
 
 /** Retry and Mark as sent for a sequence email that failed or whose outcome is unclear. */

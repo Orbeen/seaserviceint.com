@@ -27,7 +27,7 @@ Artisan::command('mail:send', function (Sender $sender) {
 })->purpose('Send due sequence emails now');
 
 /*
- * Create a login, or set a new password for an existing one.
+ * Create an admin login, or set a new password for an existing one (it becomes admin).
  * Interactive: asks for the password without showing it (stops if it can't be hidden).
  * Non-interactive (cPanel one-time cron): reads ADMIN_EMAIL and ADMIN_PASSWORD.
  */
@@ -51,7 +51,7 @@ Artisan::command('user:create {email?}', function () {
         return 1;
     }
 
-    User::updateOrCreate(['email' => $email], ['name' => strstr($email, '@', true), 'password' => $password]);
+    User::updateOrCreate(['email' => $email], ['name' => strstr($email, '@', true), 'password' => $password, 'is_admin' => true]);
     $this->info("Login saved for {$email}.");
 
     return 0;

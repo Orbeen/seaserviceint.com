@@ -140,7 +140,7 @@ class ReplyTest extends TestCase
 
     public function test_own_outgoing_mail_is_ignored(): void
     {
-        $this->assertNull($this->process($this->mail(['from' => 'Office@Seaservint.com'])));
+        $this->assertNull($this->process($this->mail(['from' => 'Operations@Seaserviceint.com'])));
         $this->assertNull($this->process($this->mail(['from' => 'someone@example.com', 'messageId' => $this->first->message_id])));
         $this->assertSame(LeadStatus::Active, $this->lead->fresh()->status);
     }

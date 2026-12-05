@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
 use App\Leads\CreateLead;
+use App\Leads\CreateVesselCall;
 use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Message;
@@ -44,22 +45,54 @@ class OneOffEmailTest extends TestCase
 
     private function send(array $over = [])
     {
-        return $this->from('/emails/new')->post('/emails', $over + [
+        return $this->from('/leads')->post('/emails', $over + [
             'mailbox' => 'office', 'to' => 'Captain@Ocean.test', 'company' => 'Ocean Line', 'department_id' => '',
             'subject' => 'Bunker supply at Mongla', 'body' => "Dear Ocean Line team,\n\nQuote attached.",
         ]);
     }
 
-    public function test_page_shows_only_connected_mailboxes(): void
+    public function test_popup_is_on_the_leads_page_and_the_old_page_is_gone(): void
     {
-        $this->get('/emails/new')->assertOk()->assertSee('Office')->assertDontSee('value="gmail"', false);
+        $lead = app(CreateLead::class)->handle(['email' => 'captain@ocean.test', 'send_choice' => 'office']);
+        $this->get('/leads')->assertOk()->assertSee('Custom email')->assertSee('id="email_dialog"', false)
+            ->assertSee('data-email="'.$lead->id.'" data-to="captain@ocean.test"', false)
+            ->assertSee('<option value="captain@ocean.test">', false)
+            ->assertDontSee('New email')->assertDontSee('name="mailbox"', false); // one connected mailbox: no choice to make
+        $this->get('/emails/new')->assertNotFound();
+    }
+
+    public function test_a_new_address_is_not_listed_on_leads_and_the_mailbox_is_picked(): void
+    {
+        $this->from('/leads')->post('/emails', ['to' => 'new@ocean.test', 'subject' => 'Hi', 'body' => 'Text'])
+            ->assertRedirect('/leads')->assertSessionHas('status', 'Sent to new@ocean.test from Office.');
+        $this->assertSame(LeadStatus::Manual, Lead::sole()->status);
+        $this->get('/leads')->assertDontSee('aria-label="Export new@ocean.test"', false)->assertDontSee('<option value="new@ocean.test">', false)->assertDontSee('status=manual')->assertDontSee('One-off email');
+    }
+
+    public function test_email_button_writes_to_that_contact_of_that_vessel(): void
+    {
+        $call = app(CreateVesselCall::class)->handle(['vessel' => 'MV Star', 'eta' => '2026-12-09 08:00', 'contacts' => [['email' => 'ops@star.test']]]);
+        $again = app(CreateVesselCall::class)->handle(['vessel' => 'MV Moon', 'eta' => '2026-12-09 08:00', 'contacts' => [['email' => 'ops@star.test']]]);
+        $first = $call->leads()->sole();
+
+        $this->send(['lead_id' => (string) $first->id, 'to' => 'someone-else@x.test'])->assertSessionHas('status', 'Sent to ops@star.test from Office.');
+
+        $this->assertSame('ops@star.test', $this->office->sent[0]->to);
+        $this->assertSame(1, $first->messages()->whereNull('step')->count());
+        $this->assertSame(0, $again->leads()->sole()->messages()->whereNull('step')->count());
+        $this->assertSame([LeadStatus::Active, null], [$first->fresh()->status, $first->fresh()->department_id]);
+        $this->assertSame(3, $first->messages()->where('status', MessageStatus::Scheduled->value)->count());
+
+        $this->send(['lead_id' => '999999'])->assertSessionHasErrors('to');
+        $first->unsubscribe();
+        $this->send(['to' => 'ops@star.test', 'subject' => 'Again'])->assertSessionHasErrors('to');
     }
 
     public function test_new_address_becomes_a_manual_lead_and_the_email_is_sent(): void
     {
         $ops = Department::create(['name' => 'Operations']);
 
-        $this->send(['department_id' => (string) $ops->id])->assertRedirect('/emails/new')->assertSessionHas('status', 'Sent to captain@ocean.test from Office.');
+        $this->send(['department_id' => (string) $ops->id])->assertRedirect('/leads')->assertSessionHas('status', 'Sent to captain@ocean.test from Office.');
 
         $lead = Lead::sole();
         $this->assertSame(['captain@ocean.test', 'Ocean Line', $ops->id, LeadStatus::Manual, 'office'],
@@ -132,7 +165,7 @@ class OneOffEmailTest extends TestCase
     public function test_unconnected_mailbox_and_bad_input_are_refused(): void
     {
         $this->send(['mailbox' => 'gmail'])->assertSessionHasErrors('mailbox');
-        $this->send(['to' => 'office@seaservint.com'])->assertSessionHasErrors('to');
+        $this->send(['to' => 'operations@seaserviceint.com'])->assertSessionHasErrors('to');
         $this->send(['to' => 'john@gmailcom'])->assertSessionHasErrors('to');
         $this->send(['subject' => "Hi\r\nBcc: x@evil.test"])->assertSessionHasErrors('subject');
         $this->send(['department_id' => '999'])->assertSessionHasErrors('department_id');
@@ -140,7 +173,7 @@ class OneOffEmailTest extends TestCase
         $this->assertSame(0, Lead::count());
     }
 
-    public function test_reply_to_a_one_off_email_shows_on_replies(): void
+    public function test_reply_to_a_one_off_email_shows_in_the_inbox(): void
     {
         $this->send()->assertSessionHasNoErrors();
         $lead = Lead::sole();
@@ -152,14 +185,9 @@ class OneOffEmailTest extends TestCase
             receivedAt: CarbonImmutable::now(),
         ));
 
-        $this->assertSame(LeadStatus::Replied, $lead->fresh()->status);
-        $this->get('/replies')->assertOk()->assertSee('captain@ocean.test')->assertSee('Send the price');
-    }
-
-    public function test_leads_page_shows_a_manual_lead_as_one_off(): void
-    {
-        $this->send()->assertSessionHasNoErrors();
-        $this->get('/leads')->assertOk()->assertSee('One-off email')->assertDontSee('0 of 3 sent');
+        $this->assertSame(LeadStatus::Manual, $lead->fresh()->status); // stays hidden on Leads
+        $this->get('/leads')->assertDontSee('aria-label="Export captain@ocean.test"', false);
+        $this->get('/inbox/office')->assertOk()->assertSee('Unread replies (1)')->assertSee('captain@ocean.test')->assertSee('Send the price');
     }
 
     public function test_duplicate_guard_matches_text_with_backslashes_and_percent_signs(): void

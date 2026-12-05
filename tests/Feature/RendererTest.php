@@ -38,6 +38,18 @@ class RendererTest extends TestCase
         $this->assertSame("Dear Operations team,\nyour company's ships", $this->body(null, 'Operations', $template));
     }
 
+    public function test_eta_is_the_arrival_day_and_drops_out_without_one(): void
+    {
+        $this->assertSame('MV X', $this->body('Acme', null, 'MV X[[ - ETA {{eta}}]]'));
+        $lead = Lead::latest('id')->first();
+        $lead->update(['vessel_call_id' => \App\Models\VesselCall::create(['vessel' => 'X', 'vessel_key' => 'x', 'eta' => '2026-12-07 14:00'])->id]);
+        $this->assertStringStartsWith('MV X - ETA 7 Dec 2026', app(Renderer::class)->render(SequenceStep::where('position', 1)->sole(), $lead->fresh(), null)['body']);
+        SequenceStep::where('position', 1)->update(['subject' => 'MV X - ETA {{eta}}']);
+        $second = fn (string $first) => app(Renderer::class)->render(SequenceStep::where('position', 2)->sole(), $lead->fresh(), $first)['subject'];
+        $this->assertSame('Re: MV X - ETA 7 Dec 2026', $second('MV {vessel} at {port} - ETA {eta}'));
+        $this->assertSame('Re: As sent', $second('As sent'));
+    }
+
     public function test_department_alone_renders_the_name_or_nothing(): void
     {
         $this->assertSame('For: Purchasing.', $this->body('Acme', 'Purchasing', 'For: {{department}}.'));

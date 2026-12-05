@@ -3,6 +3,7 @@
 namespace App\Transport;
 
 use App\Models\Mailbox;
+use Carbon\CarbonInterface;
 use RuntimeException;
 
 /** One sending mailbox: OfficeTransport (SMTP/IMAP) or GmailTransport (Gmail API). */
@@ -23,7 +24,7 @@ interface MailTransport
     /**
      * One page of the inbox, newest first, read live for the Inbox page (nothing is stored, mail stays unread).
      *
-     * @return array{mails: list<array{id: string, from: string, subject: string, date: ?\Carbon\CarbonInterface}>, next: ?string}
+     * @return array{mails: list<array{id: string, from: string, subject: string, date: ?CarbonInterface}>, next: ?string}
      *
      * @throws RuntimeException
      */
@@ -32,7 +33,7 @@ interface MailTransport
     /**
      * One inbox email in full, or null when there is no such email.
      *
-     * @return array{from: string, to: string, subject: string, date: ?\Carbon\CarbonInterface, body: string}|null
+     * @return array{from: string, to: string, subject: string, date: ?CarbonInterface, body: string}|null
      *
      * @throws RuntimeException
      */

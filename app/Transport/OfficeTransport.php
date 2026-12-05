@@ -6,6 +6,7 @@ use App\Models\Mailbox;
 use App\Replies\ReplyProcessor;
 use Carbon\CarbonImmutable;
 use Closure;
+use DirectoryTree\ImapEngine\Address;
 use DirectoryTree\ImapEngine\Mailbox as ImapMailbox;
 use DirectoryTree\ImapEngine\MailboxInterface;
 use DirectoryTree\ImapEngine\MessageInterface;
@@ -194,7 +195,7 @@ class OfficeTransport implements MailTransport
     }
 
     /** "Rahim <rahim@ocean.test>", or just the address when there is no name. */
-    private static function address(?\DirectoryTree\ImapEngine\Address $a): string
+    private static function address(?Address $a): string
     {
         return $a === null ? '' : (filled($a->name()) ? "{$a->name()} <{$a->email()}>" : $a->email());
     }
@@ -254,6 +255,10 @@ class OfficeTransport implements MailTransport
 
     private function keepCopy(string $key, string $raw): void
     {
+        // Empty = the server keeps its own copy (Gmail / Google Workspace does for SMTP).
+        if (blank(config("mailboxes.{$key}.sent_folder"))) {
+            return;
+        }
         try {
             $imap = ($this->imap)($key);
             $folder = $imap->folders()->find((string) config("mailboxes.{$key}.sent_folder"));

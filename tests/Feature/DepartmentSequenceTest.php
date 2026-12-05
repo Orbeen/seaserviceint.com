@@ -128,30 +128,44 @@ class DepartmentSequenceTest extends TestCase
 
     private function settings(array $over = [])
     {
-        return $this->put('/settings', $over + [
+        $set = $over['set'] ?? null;
+        unset($over['set']);
+
+        return $this->put($set ? "/settings/sequences/{$set}" : '/settings', $over + [
             'subject_1' => 'S', 'body_1' => 'B1', 'body_2' => 'B2', 'body_3' => 'B3', 'day_2' => 3, 'day_3' => 6,
-            'limit_office' => 40, 'limit_gmail' => 40, 'limit_agency' => 40,
         ]);
+    }
+
+    public function test_settings_refuses_a_name_the_app_does_not_fill(): void
+    {
+        $this->settings(['body_2' => 'Dear {{company}}, MV {vessel} at {{port}}'])
+            ->assertSessionHasErrors(['body_2' => '{vessel}, {{port}} is not a name the app fills in. Use {{recipient}}, {{name}}, {{company}}, {{department}}, {{vessel}}, {{eta}}.']);
+        $this->settings(['body_2' => 'Dear {{recipient}}, [[MV {{vessel}}, ]]ETA {{eta}}'])->assertSessionHasNoErrors();
     }
 
     public function test_settings_edits_a_department_set_without_touching_general(): void
     {
-        $this->get('/settings?set='.$this->ops->id)->assertOk()->assertSee('Emails for Operations');
+        $tab = '/settings/sequences/'.$this->ops->id;
+        $this->get($tab)->assertOk()->assertSee('Emails for Operations')
+            ->assertSeeInOrder(['General', 'Operations', '(not written, uses General)', 'Other settings'])
+            ->assertDontSee('Sequence emails per day')->assertDontSee('New department');
+        $this->get('/settings/sequences/999')->assertNotFound();
 
-        $this->settings(['set' => (string) $this->ops->id])->assertRedirect('/settings?set='.$this->ops->id)->assertSessionHasNoErrors();
+        $this->settings(['set' => (string) $this->ops->id])->assertRedirect($tab)->assertSessionHas('status', 'Operations emails saved.');
+        $this->get($tab)->assertDontSee('(not written, uses General)');
 
         $this->assertSame(['B1', 'B2', 'B3'], SequenceStep::forSet($this->ops->id)->orderBy('position')->pluck('body')->all());
         $this->assertSame([0, 3, 6], SequenceStep::forSet($this->ops->id)->orderBy('position')->pluck('day_offset')->all());
         $this->assertSame(['G1', 'G2', 'G3'], SequenceStep::forSet(null)->orderBy('position')->pluck('body')->all());
         $this->assertSame('General subject', SequenceStep::forSet(null)->where('position', 1)->value('subject'));
-        $this->get('/settings')->assertSee('Own emails');
+        $this->get('/settings/other')->assertSee('Own emails')->assertSee($tab, false);
     }
 
     public function test_department_set_may_be_left_empty_until_leads_use_it(): void
     {
         $this->settings(['set' => (string) $this->ops->id, 'subject_1' => '', 'body_2' => ''])->assertSessionHasNoErrors();
         $this->assertFalse(SequenceStep::allReady($this->ops->id));
-        $this->get('/settings')->assertSee('Uses General');
+        $this->get('/settings/other')->assertSee('Uses General');
 
         $this->settings(['set' => (string) $this->ops->id])->assertSessionHasNoErrors();
         $this->paste('a@x.test, Ocean, Operations, office')->assertSessionHasNoErrors();
@@ -193,7 +207,7 @@ class DepartmentSequenceTest extends TestCase
     {
         $this->writeSet($this->ops->id, 'Ops', ['O1', 'O2', 'O3']);
 
-        $this->delete('/departments/'.$this->ops->id)->assertRedirect('/settings');
+        $this->delete('/departments/'.$this->ops->id)->assertRedirect('/settings/other');
 
         $this->assertSame(3, SequenceStep::count());
     }

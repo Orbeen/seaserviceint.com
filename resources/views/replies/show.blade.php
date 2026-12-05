@@ -1,11 +1,11 @@
 @extends('layouts.app')
 
-@section('title', 'Replies · '.$lead->email)
+@section('title', 'Inbox · '.$lead->email)
 
 @section('content')
-<p class="mb-2 text-sm"><a href="{{ route('replies.index') }}" class="text-sky-700 hover:underline">← All replies</a></p>
+<p class="mb-2 text-sm"><a href="{{ route('inbox') }}" class="text-sky-700 hover:underline">← Inbox</a></p>
 <h1 class="text-xl font-semibold">{{ $lead->name ?: $lead->email }}</h1>
-<p class="mb-4 text-sm text-slate-500">{{ $lead->email }}@if ($lead->company) · {{ $lead->company }}@endif · {{ $lead->status->label() }} · {{ $lead->mailbox->label() }}</p>
+<p class="mb-4 text-sm text-slate-500">{{ $lead->email }}@if ($lead->vesselCall?->vessel ?? $lead->vessel) · {{ $lead->vesselCall?->vessel ?? $lead->vessel }}@endif · {{ $lead->department?->name ?? 'General' }}@if ($lead->company) · {{ $lead->company }}@endif · {{ $lead->status->label() }} · {{ $lead->mailbox->label() }}</p>
 
 <ol class="mb-6 space-y-3">
 @foreach ($messages as $m)

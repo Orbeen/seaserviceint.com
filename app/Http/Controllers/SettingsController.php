@@ -6,6 +6,8 @@ use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
+use App\Models\User;
+use App\Sequence\Renderer;
 use App\Transport\Transports;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,83 +17,100 @@ use Illuminate\View\View;
 use Throwable;
 
 /**
- * The three templates, the day gaps and the daily limits. A changed gap applies
- * to every lead whose previous email has not gone out yet.
+ * Settings in tabs: the three templates and day gaps of each email set, then Other settings.
+ * A changed gap applies to every lead whose previous email has not gone out yet.
  */
 class SettingsController extends Controller
 {
-    public function edit(Request $request): View
+    /** One tab per email set: General (no department) or a department's own three emails. */
+    public function edit(?Department $department = null): View
     {
-        $set = $this->set($request);
-        if ($set !== null) {
-            SequenceStep::ensureSet($set->id);
+        if ($department !== null) {
+            SequenceStep::ensureSet($department->id);
         }
-        $departments = Department::withCount('leads')->orderBy('name')->get()
-            ->each(fn ($d) => $d->own_emails = SequenceStep::allReady($d->id));
 
         return view('settings', [
-            'set' => $set,
-            'setReady' => $set !== null && SequenceStep::allReady($set->id),
-            'setInUse' => $set !== null && Lead::where('sequence_department_id', $set->id)->exists(),
-            'steps' => SequenceStep::forSet($set?->id)->orderBy('position')->get()->keyBy('position'),
-            'mailboxes' => Mailbox::orderBy('key')->get(),
-            'departments' => $departments,
+            'set' => $department,
+            'setReady' => $department !== null && SequenceStep::allReady($department->id),
+            'setInUse' => $department !== null && Lead::where('sequence_department_id', $department->id)->exists(),
+            'steps' => SequenceStep::forSet($department?->id)->orderBy('position')->get()->keyBy('position'),
+            'departments' => $this->departments(),
         ]);
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, ?Department $department = null): RedirectResponse
     {
-        $set = $this->set($request);
         // A department's set may stay empty (its leads get General) until a lead uses it: then a blank would go out.
-        $text = $set === null || Lead::where('sequence_department_id', $set->id)->exists() ? 'required' : 'nullable';
+        $text = $department === null || Lead::where('sequence_department_id', $department->id)->exists() ? 'required' : 'nullable';
+        // A mistyped name ("{vessel}", "{{port}}") would reach every lead as typed.
+        $names = function (string $attribute, mixed $value, \Closure $fail) {
+            if ($bad = Renderer::unknown((string) $value)) {
+                $fail(implode(', ', $bad).' is not a name the app fills in. Use {{'.implode('}}, {{', Renderer::NAMES).'}}.');
+            }
+        };
         $v = $request->validate([
-            'subject_1' => [$text, 'string', 'max:200', 'not_regex:/[\r\n]/'],
-            'body_1' => [$text, 'string', 'max:20000'],
-            'body_2' => [$text, 'string', 'max:20000'],
-            'body_3' => [$text, 'string', 'max:20000'],
+            'subject_1' => [$text, 'string', 'max:200', 'not_regex:/[\r\n]/', $names],
+            'body_1' => [$text, 'string', 'max:20000', $names],
+            'body_2' => [$text, 'string', 'max:20000', $names],
+            'body_3' => [$text, 'string', 'max:20000', $names],
             'day_2' => ['required', 'integer', 'min:1', 'max:59'],
             'day_3' => ['required', 'integer', 'gt:day_2', 'max:60'],
-        ] + Mailbox::pluck('key')->mapWithKeys(fn ($key) => ["limit_{$key}" => ['required', 'integer', 'min:1', 'max:50']])->all(), [
+        ], [
             'subject_1.not_regex' => 'The subject must be on one line.',
             'day_3.gt' => 'Email 3 must come after email 2.',
         ]);
 
-        DB::transaction(function () use ($v, $set) {
-            if ($set !== null) {
-                SequenceStep::ensureSet($set->id);
+        DB::transaction(function () use ($v, $department) {
+            if ($department !== null) {
+                SequenceStep::ensureSet($department->id);
             }
-            $steps = fn (int $position) => SequenceStep::forSet($set?->id)->where('position', $position);
+            $steps = fn (int $position) => SequenceStep::forSet($department?->id)->where('position', $position);
             $steps(1)->update(['subject' => $v['subject_1'], 'body' => $v['body_1']]);
             $steps(2)->update(['body' => $v['body_2'], 'day_offset' => $v['day_2']]);
             $steps(3)->update(['body' => $v['body_3'], 'day_offset' => $v['day_3']]);
-            foreach (Mailbox::all() as $mailbox) {
-                $mailbox->update(['daily_limit' => $v["limit_{$mailbox->key}"]]);
-            }
         });
 
-        return redirect()->route('settings.edit', array_filter(['set' => $set?->id]))->with('status', 'Settings saved.');
+        return redirect()->to($department ? route('settings.sequence', $department) : route('settings.edit'))
+            ->with('status', ($department?->name ?? 'General').' emails saved.');
     }
 
-    /** The email set chosen in the picker: a department, or null for General. */
-    private function set(Request $request): ?Department
+    /** The last tab: daily limits, departments, users (admins only) and the mailbox test. */
+    public function other(Request $request): View
     {
-        $id = $request->input('set');
+        return view('settings.other', [
+            'mailboxes' => Mailbox::orderBy('key')->get(),
+            'departments' => $this->departments(),
+            'users' => $request->user()->is_admin ? User::orderBy('email')->get() : null,
+        ]);
+    }
 
-        return is_string($id) && ctype_digit($id) ? Department::find((int) $id) : null;
+    public function updateOther(Request $request): RedirectResponse
+    {
+        $v = $request->validate(Mailbox::pluck('key')->mapWithKeys(fn ($key) => ["limit_{$key}" => ['required', 'integer', 'min:1', 'max:2000']])->all());
+        foreach (Mailbox::all() as $mailbox) {
+            $mailbox->update(['daily_limit' => $v["limit_{$mailbox->key}"]]);
+        }
+
+        return redirect()->route('settings.other')->with('status', 'Daily limits saved.');
+    }
+
+    private function departments()
+    {
+        return Department::withCount('leads')->orderBy('name')->get()->each(fn ($d) => $d->own_emails = SequenceStep::allReady($d->id));
     }
 
     /** Sign in to the mailbox without sending anything. */
     public function testMailbox(Mailbox $mailbox): RedirectResponse
     {
         if (! $mailbox->isConnected()) {
-            return redirect()->route('settings.edit')->with('error', "{$mailbox->label()} is not connected.");
+            return redirect()->route('settings.other')->with('error', "{$mailbox->label()} is not connected.");
         }
         try {
             Transports::for($mailbox)->test($mailbox);
         } catch (Throwable $e) {
-            return redirect()->route('settings.edit')->with('error', "{$mailbox->label()} test failed: ".Str::limit($e->getMessage(), 400));
+            return redirect()->route('settings.other')->with('error', "{$mailbox->label()} test failed: ".Str::limit($e->getMessage(), 400));
         }
 
-        return redirect()->route('settings.edit')->with('status', "{$mailbox->label()}: sending and reading both work.");
+        return redirect()->route('settings.other')->with('status', "{$mailbox->label()}: sending and reading both work.");
     }
 }

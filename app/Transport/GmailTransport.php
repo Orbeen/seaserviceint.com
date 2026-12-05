@@ -6,6 +6,7 @@ use App\Models\Mailbox;
 use App\Models\Message;
 use App\Replies\ReplyProcessor;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -134,8 +135,8 @@ class GmailTransport implements MailTransport
                 $list['messages'] ?? [],
             ));
             foreach ($responses as $response) {
-                if (! $response instanceof \Illuminate\Http\Client\Response || $response->failed()) {
-                    throw new RuntimeException($response instanceof \Illuminate\Http\Client\Response ? GmailAuth::describe($response) : 'No answer from Gmail.');
+                if (! $response instanceof Response || $response->failed()) {
+                    throw new RuntimeException($response instanceof Response ? GmailAuth::describe($response) : 'No answer from Gmail.');
                 }
                 $m = (array) $response->json();
                 $h = $this->headers($m);

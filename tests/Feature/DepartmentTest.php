@@ -21,14 +21,14 @@ class DepartmentTest extends TestCase
 
     public function test_owner_adds_renames_and_deletes_a_department(): void
     {
-        $this->post('/departments', ['name' => ' Operations '])->assertRedirect('/settings')->assertSessionHasNoErrors();
+        $this->post('/departments', ['name' => ' Operations '])->assertRedirect('/settings/other')->assertSessionHasNoErrors();
         $dept = Department::sole();
         $this->assertSame('Operations', $dept->name);
 
-        $this->put("/departments/{$dept->id}", ['name' => 'Ops'])->assertRedirect('/settings')->assertSessionHasNoErrors();
+        $this->put("/departments/{$dept->id}", ['name' => 'Ops'])->assertRedirect('/settings/other')->assertSessionHasNoErrors();
         $this->assertSame('Ops', $dept->fresh()->name);
 
-        $this->delete("/departments/{$dept->id}")->assertRedirect('/settings');
+        $this->delete("/departments/{$dept->id}")->assertRedirect('/settings/other');
         $this->assertSame(0, Department::count());
     }
 
@@ -58,7 +58,7 @@ class DepartmentTest extends TestCase
             'unsubscribe_token' => str_repeat('a', 64), 'department_id' => $dept->id,
         ]);
 
-        $this->delete("/departments/{$dept->id}")->assertRedirect('/settings')
+        $this->delete("/departments/{$dept->id}")->assertRedirect('/settings/other')
             ->assertSessionHas('error', 'Leads use this department. Rename it instead.');
         $this->assertTrue(Department::whereKey($dept->id)->exists());
     }
