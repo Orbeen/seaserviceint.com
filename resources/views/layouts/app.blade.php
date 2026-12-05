@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'SeaServe Mailer')</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -13,7 +14,7 @@
         <nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm">
             <span class="mr-2 font-semibold text-slate-900">SeaServe Mailer</span>
             @php($unreadReplies = \App\Models\Message::where('direction', 'in')->where('is_auto', false)->whereNull('read_at')->count())
-            @foreach (['/' => 'Dashboard', '/leads' => 'Leads', '/inbox' => 'Inbox'.($unreadReplies ? " ({$unreadReplies})" : ''), '/settings' => 'Settings'] as $path => $label)
+            @foreach (['/' => 'Dashboard', '/leads' => 'Leads', '/keywords' => 'Keywords', '/analyzer' => 'Analyzer', '/inbox' => 'Inbox'.($unreadReplies ? " ({$unreadReplies})" : ''), '/settings' => 'Settings'] as $path => $label)
                 @php($active = $path === '/' ? request()->is('/') : request()->is(ltrim($path, '/').'*') || ($path === '/inbox' && request()->is('replies*')))
                 <a href="{{ url($path) }}" @class(['font-medium text-sky-700' => $active, 'text-slate-600 hover:text-slate-900' => ! $active]) @if ($active) aria-current="page" @endif>{{ $label }}</a>
             @endforeach

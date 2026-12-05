@@ -1,5 +1,6 @@
 <?php
 
+use App\Analyzer\CheckSites;
 use App\Models\User;
 use App\Replies\Sync;
 use App\Sequence\Sender;
@@ -16,6 +17,12 @@ use Symfony\Component\Console\Question\Question;
 Schedule::call(fn () => app(Sender::class)->run())->name('mail:send')->everyMinute()->withoutOverlapping(10);
 
 Schedule::call(fn () => app(Sync::class)->runAll())->name('mail:sync')->everyFiveMinutes()->withoutOverlapping(10);
+
+Schedule::call(fn () => app(CheckSites::class)->run())->name('sites:check')->everyMinute()->withoutOverlapping(10);
+
+Artisan::command('sites:check', function (CheckSites $check) {
+    $this->info($check->run().' site(s) checked.');
+})->purpose('Check found websites for an email and your words now');
 
 Artisan::command('mail:sync', function (Sync $sync) {
     $sync->runAll();

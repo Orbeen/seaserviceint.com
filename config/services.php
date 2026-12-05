@@ -28,6 +28,12 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // The Python site checker shared with the backlink tool: finds a site's contact email.
+    'site_quality' => [
+        'url' => env('SITE_QUALITY_API_URL'),
+        'key' => env('SITE_QUALITY_API_KEY'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

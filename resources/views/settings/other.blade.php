@@ -130,4 +130,19 @@
         @endforeach
     </div>
 </section>
+<form method="POST" action="{{ route('analyzer.settings') }}" class="mt-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
+    @csrf
+    @method('PUT')
+    <h2 class="mb-3 font-medium">Analyzer</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+        <label class="block">Keep a website only if its homepage has one of these words (one per line)
+            <textarea name="relevance_words" rows="8" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">{{ \App\Models\Setting::text('relevance_words') }}</textarea>
+        </label>
+        <label class="block">Blocked websites (one per line)
+            <textarea name="blocked_domains" rows="8" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">{{ \App\Models\Setting::text('blocked_domains') }}</textarea>
+        </label>
+    </div>
+    <button class="mt-3 rounded bg-sky-700 px-3 py-1.5 font-medium text-white">Save Analyzer lists</button>
+</form>
+
 @endsection

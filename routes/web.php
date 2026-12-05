@@ -1,17 +1,20 @@
 <?php
 
+use App\Http\Controllers\AnalyzerController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\GmailConnectController;
 use App\Http\Controllers\InboxController;
+use App\Http\Controllers\KeywordController;
+use App\Http\Controllers\KeywordResearchController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\OneOffEmailController;
 use App\Http\Controllers\ReplyController;
 use App\Http\Controllers\SettingsController;
-use App\Http\Controllers\UserController;
 use App\Http\Controllers\UnsubscribeController;
+use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -48,6 +51,26 @@ Route::middleware('auth')->group(function () {
     Route::delete('/messages/{message}/text', [MessageController::class, 'resetText']);
 
     Route::post('/emails', [OneOffEmailController::class, 'store'])->name('emails.store');
+
+    Route::get('/keywords', [KeywordController::class, 'index'])->name('keywords.index');
+    Route::post('/keywords', [KeywordController::class, 'store'])->name('keywords.store');
+    Route::delete('/keywords', [KeywordController::class, 'destroy'])->name('keywords.destroy');
+    Route::get('/keywords/state', [KeywordController::class, 'state'])->name('keywords.state');
+    Route::post('/keywords/{keyword}/search', [KeywordController::class, 'search'])->name('keywords.search');
+    Route::post('/keywords/runs/{keyword}/results', [KeywordController::class, 'results'])->name('keywords.results');
+    Route::post('/keywords/runs/{keyword}/control', [KeywordController::class, 'control'])->name('keywords.control');
+    Route::get('/keywords/research', [KeywordResearchController::class, 'index'])->name('keywords.research.index');
+    Route::middleware('throttle:120,1')->group(function () {
+        Route::post('/keywords/research/suggest', [KeywordResearchController::class, 'suggest'])->name('keywords.research.suggest');
+        Route::post('/keywords/research/site', [KeywordResearchController::class, 'site'])->name('keywords.research.site');
+        Route::post('/keywords/research/geo', [KeywordResearchController::class, 'geo'])->name('keywords.research.geo');
+        Route::post('/keywords/research/known', [KeywordResearchController::class, 'known'])->name('keywords.research.known');
+    });
+
+    Route::get('/analyzer', [AnalyzerController::class, 'index'])->name('analyzer.index');
+    Route::post('/analyzer', [AnalyzerController::class, 'store'])->name('analyzer.store');
+    Route::post('/analyzer/bulk', [AnalyzerController::class, 'bulk'])->name('analyzer.bulk');
+    Route::put('/settings/analyzer', [AnalyzerController::class, 'settings'])->name('analyzer.settings');
 
     Route::get('/inbox', [InboxController::class, 'home'])->name('inbox');
     Route::get('/inbox/{mailbox}', [InboxController::class, 'index'])->name('inbox.index');

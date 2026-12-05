@@ -86,14 +86,31 @@ class Sender
             ->where('due_at', '<=', now())
             ->whereHas('lead', fn ($q) => $q->where('status', LeadStatus::Active->value))
             ->when($firstOnly, fn ($q) => $q->where('step', 1))
+            ->unless($this->hasRoomForSearched($mailbox), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('source', '!=', 'search')))
             ->where(fn ($q) => $q->where('step', 1)->orWhereExists(fn ($e) => $e->selectRaw('1')
                 ->from('messages as prev')
                 ->whereColumn('prev.lead_id', 'messages.lead_id')
                 ->whereRaw('prev.step = messages.step - 1')
                 ->where('prev.status', MessageStatus::Sent->value)))
+            // Leads added by hand always go before leads found by a keyword search.
+            ->orderByRaw("(select case when leads.source = 'search' then 1 else 0 end from leads where leads.id = messages.lead_id)")
             ->orderBy('due_at')
             ->orderBy('id')
             ->first();
+    }
+
+    /** Searched leads only get what today's limit has left after the hand-added emails still due later today. */
+    private function hasRoomForSearched(Mailbox $mailbox): bool
+    {
+        $used = Message::where('mailbox_id', $mailbox->id)->whereNotNull('step')
+            ->whereIn('status', self::COUNTED)->where('claimed_at', '>=', today())->count();
+        $waiting = Message::where('mailbox_id', $mailbox->id)->whereNotNull('step')
+            ->where('status', MessageStatus::Scheduled->value)
+            ->whereBetween('due_at', [now()->addSecond(), today()->endOfDay()])
+            ->whereHas('lead', fn ($q) => $q->where('status', LeadStatus::Active->value)->where('source', '!=', 'search'))
+            ->count();
+
+        return $mailbox->daily_limit - $used > $waiting;
     }
 
     /** Atomically take a scheduled row. False when another run already took it. */

@@ -29,6 +29,9 @@ class CreateLead
     /** @var array<int, Collection> set (0 = General) => its steps */
     private array $steps = [];
 
+    /** @var ?array<string, int> addresses with a running searched sequence */
+    private ?array $searched = null;
+
     public function __construct(private MailboxPicker $picker) {}
 
     public const TEMPLATES_MISSING = 'Write the three emails in Settings first.';
@@ -84,7 +87,16 @@ class CreateLead
         $set = $this->sets[$departmentId ?? 0];
         $steps = $this->steps[$set ?? 0] ??= SequenceStep::forSet($set)->orderBy('position')->get();
 
+        $source = $valid['source'] ?? 'manual';
+        // Added by hand: it takes over from a searched lead, so one address never gets two sequences.
+        // The searched addresses are read once per request (a paste saves up to 1000 leads).
+        $searched = fn () => Lead::where('source', 'search')->where('status', LeadStatus::Active->value);
+        if ($source !== 'search' && isset(($this->searched ??= $searched()->pluck('email')->flip()->all())[$valid['email']])) {
+            $searched()->where('email', $valid['email'])->get()->each->halt(LeadStatus::Stopped);
+        }
+
         $lead = Lead::create([
+            'source' => $source,
             'vessel_call_id' => $valid['vessel_call_id'] ?? null,
             'email' => $valid['email'],
             'phone' => $valid['phone'] ?? null,

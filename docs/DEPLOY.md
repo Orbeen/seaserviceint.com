@@ -23,3 +23,9 @@
 Pack the working tree without vendor, `.env` and the local database (`git ls-files -co --exclude-standard` plus `public/build`), upload it,
 extract over the app as root, `chown -R sease5362:sease5362`, then as sease5362: `composer install --no-dev --optimize-autoloader`,
 `artisan migrate --force`, `config:cache`, `route:cache`, `view:cache`. Check `https://seaserviceint.com/mailer/login` loads and `/mailer/.env` gives 403.
+
+## Keywords and Analyzer (added 5 Dec 2026)
+- Upload the new code **including `tools/serp-extension/`** (the Keyword Research page reads two scripts from it), run `npm run build`, then `artisan migrate --force` and clear the config, route and view caches.
+- Add `SITE_QUALITY_API_URL` and `SITE_QUALITY_API_KEY` to the server's `.env` (the same checker the backlink tool uses). Until then websites stay "Waiting for check".
+- The existing cron line also runs `sites:check` (5 websites a minute).
+- Searching needs the SERP Scrapper extension 1.5.5 or newer (it lives in the backlink tool's `tools/serp-extension/`).
