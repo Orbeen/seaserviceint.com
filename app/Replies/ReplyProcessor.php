@@ -114,9 +114,7 @@ class ReplyProcessor
             return;
         }
         if ($mail->isBounce) {
-            if ($lead->status !== LeadStatus::Replied) {
-                $lead->halt(LeadStatus::Bounced);
-            }
+            $lead->bounced();
 
             return;
         }

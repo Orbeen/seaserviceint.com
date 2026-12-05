@@ -123,6 +123,16 @@
     @endforeach
 </nav>
 
+@if ($bounced > 0)
+    <form method="POST" action="{{ route('leads.destroyBounced') }}" class="mb-3"
+          onsubmit="return confirm(@js('Delete all '.$bounced.' bounced leads and their emails? This cannot be undone.'))">
+        @csrf
+        @method('DELETE')
+        <input type="hidden" name="department" value="{{ request('department') }}">
+        <button class="rounded border border-red-200 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50">Delete all {{ $bounced }} bounced</button>
+    </form>
+@endif
+
 <div class="space-y-2">
 @forelse ($calls as $call)
     @php($days = (int) today()->diffInDays($call->eta->copy()->startOfDay(), false))

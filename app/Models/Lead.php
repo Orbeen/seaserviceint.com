@@ -57,12 +57,24 @@ class Lead extends Model
             return; // an address that only got a custom email has no sequence and stays out of the Leads list
         }
         $this->halt(LeadStatus::Replied);
+        if ($this->vessel_call_id === null && filled($this->email)) { // pasted leads, one per vessel name
+            self::whereNull('vessel_call_id')->where('email', $this->email)->where('status', LeadStatus::Active->value)
+                ->get()->each->halt(LeadStatus::Replied);
+        }
         if ($this->vessel_call_id !== null) {
             // Also the ones the ETA already stopped: a later ETA must not restart a department that answered.
             self::where('vessel_call_id', $this->vessel_call_id)->whereIn('status', [LeadStatus::Active->value, LeadStatus::EtaPassed->value])
                 ->when($this->department_id === null, fn ($q) => $q->whereNull('department_id'), fn ($q) => $q->where('department_id', $this->department_id))
                 ->get()->each->halt(LeadStatus::Replied);
         }
+    }
+
+    /** The address does not work, so every lead of it stops. A real reply or an unsubscribe stays as it is. */
+    public function bounced(): void
+    {
+        self::where('email', $this->email)->whereNotIn('status', [LeadStatus::Unsubscribed->value, LeadStatus::Replied->value, LeadStatus::Bounced->value])
+            ->get()->each->halt(LeadStatus::Bounced);
+        $this->refresh();
     }
 
     /** Stops every sequence to this address, for every vessel; CreateVesselCall then never adds it again. */

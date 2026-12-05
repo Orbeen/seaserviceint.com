@@ -84,7 +84,7 @@ class CreateVesselCall
         $same = $call->leads()
             ->when($departmentId === null, fn ($q) => $q->whereNull('department_id'), fn ($q) => $q->where('department_id', $departmentId))
             ->when($email, fn ($q) => $q->where('email', $email), fn ($q) => $q->whereNull('email')->where('phone', $contact['phone']));
-        if ($same->exists() || ($email && Lead::where('email', $email)->whereIn('status', [LeadStatus::Unsubscribed->value, LeadStatus::Bounced->value])->exists())) {
+        if ($same->exists() || ($email && Lead::where('email', $email)->whereIn('status', [LeadStatus::Unsubscribed->value, LeadStatus::Bounced->value])->exists()) || ($email && CreateLead::blockedAddresses($email) !== [])) { // or a deleted bounced lead
             return;
         }
 

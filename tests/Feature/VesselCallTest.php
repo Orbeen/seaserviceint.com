@@ -10,6 +10,7 @@ use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\SequenceStep;
+use App\Models\User;
 use App\Models\VesselCall;
 use App\Replies\ReplyProcessor;
 use App\Sequence\Renderer;
@@ -171,6 +172,22 @@ class VesselCallTest extends TestCase
         $this->assertSame(LeadStatus::Active, $a[1]->fresh()->status);
         $third = $this->arrive([['email' => 'x@akij.test'], ['email' => 'z@akij.test']], vessel: 'Super Tomiyasu');
         $this->assertSame(['z@akij.test'], $third->leads()->pluck('email')->all());
+    }
+
+    public function test_a_deleted_bounced_address_stops_every_vessel_and_is_not_added_again(): void
+    {
+        $a = $this->arrive([['email' => 'x@akij.test']])->leads()->sole();
+        $b = $this->arrive([['email' => 'x@akij.test']], vessel: 'Mirela')->leads()->sole();
+        $a->bounced();
+        $this->assertSame(LeadStatus::Bounced, $b->fresh()->status);
+
+        $this->actingAs(User::factory()->create());
+        $this->get('/leads?status=bounced')->assertOk()->assertSee('Delete all 2 bounced');
+        $this->delete('/leads/bounced')->assertRedirect();
+        $this->assertSame(0, $a->newQuery()->where('email', 'x@akij.test')->count());
+
+        $again = $this->arrive([['email' => 'x@akij.test'], ['email' => 'z@akij.test']], vessel: 'Super Tomiyasu');
+        $this->assertSame(['z@akij.test'], $again->leads()->pluck('email')->all());
     }
 
     public function test_a_run_sends_every_forty_seconds_up_to_the_daily_limit(): void

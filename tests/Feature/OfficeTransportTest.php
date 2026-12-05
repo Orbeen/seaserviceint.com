@@ -88,6 +88,23 @@ class OfficeTransportTest extends TestCase
         $this->assertTrue($c->classify('buyer@example.com', 'Out of Office: Hello', [], '')['isAutoReply']);
     }
 
+    public function test_read_and_delivery_receipts_are_not_replies(): void
+    {
+        $c = new IncomingClassifier;
+        $auto = fn (string $subject, array $headers = [], string $body = '') => $c->classify('ops@bluefleet.test', $subject, $headers, $body)['isAutoReply'];
+
+        $this->assertTrue($auto('Read: MV SUPER TOMIYASU, OPA -OWS Husbandry appointment'));
+        $this->assertTrue($auto('Not read: MV Star'));
+        $this->assertTrue($auto('Delivered: MV Star'));
+        $this->assertTrue($auto('Lu : MV Star'));
+        $this->assertTrue($auto('Gelesen: MV Star'));
+        $this->assertTrue($auto('MV Star', ['content-type' => 'multipart/report; report-type=disposition-notification; boundary="x"']));
+        $this->assertTrue($auto('MV Star', [], "Your message\n\n  To: Operations\n  Subject: MV Star\n\nwas read on Monday, 1 December 2026 10:02:11 (UTC+02:00)"));
+        // A person writing about reading something is still a reply.
+        $this->assertFalse($auto('Re: MV Star', [], 'I have read your offer, please send the PDA.'));
+        $this->assertFalse($auto('Re: Read: MV Star', [], 'Yes, interested.'));
+    }
+
     public function test_classifier_detects_permanent_bounces(): void
     {
         $dsn = "This is the mail system.\r\n\r\nFinal-Recipient: rfc822; Buyer@Example.com\r\nAction: failed\r\nStatus: 5.1.1\r\n";

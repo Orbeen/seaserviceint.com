@@ -48,9 +48,19 @@ class IncomingClassifier
             || filled($h['x-autorespond'] ?? null)
             || filled($h['x-autoresponder'] ?? null)
             || in_array(strtolower(trim($h['precedence'] ?? '')), ['auto_reply', 'bulk', 'junk', 'list'], true)
-            || preg_match('/^\s*(automatic reply|auto(matic)?[- ]?(reply|response)|out of (the )?office|autoreply|auto:)/i', $subject) === 1;
+            || preg_match('/^\s*(automatic reply|auto(matic)?[- ]?(reply|response)|out of (the )?office|autoreply|auto:)/i', $subject) === 1
+            || $this->isReceipt($h, $subject, $body);
 
         return ['isAutoReply' => $auto, 'isBounce' => false, 'bouncedAddress' => null];
+    }
+
+    /** A read or delivery receipt the mail app sends by itself: kept for reading, but not a reply. */
+    private function isReceipt(array $h, string $subject, string $body): bool
+    {
+        return str_contains(strtolower($h['content-type'] ?? ''), 'report-type=disposition-notification')
+            // Outlook, Gmail and others: "Read:", "Not read:", "Delivered:", French "Lu :", German "Gelesen:".
+            || preg_match('/^\s*(read|not read|delivered|lu|gelesen|le[ií]do|letto)\s*:/i', $subject) === 1
+            || preg_match('/\A\s*Your message\b.{0,400}?\bwas (read|delivered)\b/is', $body) === 1;
     }
 
     private function failedAddress(array $h, string $body): ?string

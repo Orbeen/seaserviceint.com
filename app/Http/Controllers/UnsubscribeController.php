@@ -24,7 +24,7 @@ class UnsubscribeController extends Controller
     {
         $lead = $this->lead($token);
         if ($lead->status !== LeadStatus::Unsubscribed) {
-            $lead->unsubscribe();
+            $lead->unsubscribe(); // every vessel's lead of this address
         }
 
         return view('unsubscribe', ['token' => $token, 'done' => true, 'justNow' => true]);

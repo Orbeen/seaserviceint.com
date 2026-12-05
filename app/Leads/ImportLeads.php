@@ -23,6 +23,9 @@ class ImportLeads
 
     private const MAILBOXES = ['' => 'both', 'auto' => 'both', 'gmail' => 'gmail', 'office' => 'office', 'agency' => 'agency'];
 
+    /** @var list<string> */
+    private array $blocked = [];
+
     public function __construct(private CreateLead $create, private MailboxPicker $picker) {}
 
     /**
@@ -52,6 +55,7 @@ class ImportLeads
         $connected = Mailbox::all()->filter->isConnected()->keyBy('key');
         $departments = Department::with('mailbox')->get()->keyBy(fn ($d) => mb_strtolower($d->name));
         $own = CreateLead::ownAddresses();
+        $this->blocked = CreateLead::blockedAddresses(); // read once for the whole paste
         $rows = $errors = $seen = [];
         foreach ($lines as $i => $line) {
             $n = $i + 1;
@@ -101,14 +105,15 @@ class ImportLeads
 
         $data = ['email' => $email, 'company' => $company === '' ? null : $company, 'send_choice' => $choice,
             'name' => $name === '' ? null : $name, 'vessel' => $vessel === '' ? null : $vessel];
-        $validator = CreateLead::validator($data, companyRequired: true, ownAddresses: $own);
+        $validator = CreateLead::validator($data, companyRequired: true, ownAddresses: $own, blocked: $this->blocked);
         if ($validator->fails()) {
             return $validator->errors()->first();
         }
-        if (isset($seen[$email])) {
-            return "the same email is on line {$seen[$email]}.";
+        $key = $email.'|'.mb_strtolower($vessel);
+        if (isset($seen[$key])) {
+            return $vessel === '' ? "the same email is on line {$seen[$key]}." : "the same email and vessel are on line {$seen[$key]}.";
         }
-        $seen[$email] = $n;
+        $seen[$key] = $n;
 
         if ($choice === 'both' ? $connected->isEmpty() : ! $connected->has($choice)) {
             return $choice === 'both' ? 'no mailbox is connected.' : 'the '.ucfirst($choice).' mailbox is not connected.';

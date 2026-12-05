@@ -70,13 +70,15 @@ class OneOffEmail
             throw ValidationException::withMessages(['mailbox' => "The {$mailbox->label()} mailbox is not connected."]);
         }
 
-        $lead = $chosen ?? Lead::where('email', $v['to'])->latest('id')->first();
-        if (Lead::where('email', $v['to'])->where('status', LeadStatus::Unsubscribed->value)->exists()) {
-            throw ValidationException::withMessages(['to' => "{$v['to']} has unsubscribed; no more emails go there."]);
+        $blocked = Lead::where('email', $v['to'])->whereIn('status', [LeadStatus::Unsubscribed->value, LeadStatus::Bounced->value])
+            ->orderByDesc('status')->first(); // an unsubscribe is named before a bounce
+        if ($blocked) {
+            throw ValidationException::withMessages(['to' => "{$blocked->email} has {$blocked->status->value}; no more emails go there."]);
         }
-        if ($lead && in_array($lead->status, [LeadStatus::Unsubscribed, LeadStatus::Bounced], true)) {
-            throw ValidationException::withMessages(['to' => "{$lead->email} has {$lead->status->value}; no more emails go there."]);
+        if (DB::table('blocked_addresses')->where('email', $v['to'])->exists()) { // a deleted bounced lead
+            throw ValidationException::withMessages(['to' => "{$v['to']} has bounced; no more emails go there."]);
         }
+        $lead = $chosen ?? Lead::where('email', $v['to'])->latest('id')->first(); // with several vessels, the newest lead of this address
         if ($lead && $lead->messages()->where('direction', 'out')->whereNull('step')
             ->where('subject', $v['subject'])->where('body', self::fullBody($v['body'], $lead))
             ->where('created_at', '>=', now()->subSeconds(self::DUPLICATE_SECONDS))->exists()) {

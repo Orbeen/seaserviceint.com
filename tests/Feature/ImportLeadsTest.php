@@ -2,14 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Enums\LeadStatus;
 use App\Leads\CreateLead;
 use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
+use App\Models\Message;
 use App\Models\SequenceStep;
 use App\Models\User;
+use App\Sequence\Sender;
+use App\Transport\OfficeTransport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
+use Tests\Support\FakeTransport;
 use Tests\TestCase;
 
 class ImportLeadsTest extends TestCase
@@ -129,15 +136,15 @@ class ImportLeadsTest extends TestCase
 
     public function test_create_lead_still_rejects_a_name_with_a_line_break(): void
     {
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->expectException(ValidationException::class);
         app(CreateLead::class)->handle(['email' => 'a@x.test', 'name' => "Rahim\r\nBcc: x@evil.test", 'send_choice' => 'office']);
     }
 
     public function test_leads_page_filters_by_department(): void
     {
-        $this->paste("ops@x.test, Ocean, Operations
+        $this->paste('ops@x.test, Ocean, Operations
 buy@x.test, Blue, Purchasing
-none@x.test, Grey")->assertSessionHasNoErrors();
+none@x.test, Grey')->assertSessionHasNoErrors();
         $ops = Department::named('operations');
 
         $this->get('/leads?department='.$ops->id)->assertOk()->assertSee('ops@x.test')->assertDontSee('aria-label="Export buy@x.test"', false)->assertDontSee('aria-label="Export none@x.test"', false);
@@ -213,13 +220,13 @@ none@x.test, Grey")->assertSessionHasNoErrors();
         $due = Lead::sole()->messages()->orderBy('step')->pluck('due_at')->map->format('Y-m-d H:i')->all();
         $this->assertSame(['2026-12-01 18:30', '2026-12-03 18:30', '2026-12-05 18:30'], $due);
 
-        $office = new \Tests\Support\FakeTransport;
-        $this->app->instance(\App\Transport\OfficeTransport::class, $office);
-        app(\App\Sequence\Sender::class)->run();
+        $office = new FakeTransport;
+        $this->app->instance(OfficeTransport::class, $office);
+        app(Sender::class)->run();
         $this->assertSame([], $office->sent); // 10:00 is before 18:30
 
         $this->travelTo(Carbon::parse('2026-12-01 18:31', 'Asia/Dhaka'));
-        app(\App\Sequence\Sender::class)->run();
+        app(Sender::class)->run();
         $this->assertCount(1, $office->sent);
     }
 
@@ -228,6 +235,118 @@ none@x.test, Grey")->assertSessionHasNoErrors();
         $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => '2026-12-01T09:00'])->assertSessionHasErrors('start_at');
         $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => '2027-03-01T09:00'])->assertSessionHasErrors('start_at');
         $this->post('/leads', ['leads' => 'a@x.test, A', 'start_at' => 'tomorrow evening'])->assertSessionHasErrors('start_at');
+        $this->assertSame(0, Lead::count());
+    }
+
+    public function test_a_bounced_lead_can_be_deleted_with_its_emails(): void
+    {
+        $this->paste("a@x.test, A, , office\nb@x.test, B, , office")->assertSessionHasNoErrors();
+        [$a, $b] = Lead::orderBy('id')->get()->all();
+        $a->halt(LeadStatus::Bounced);
+
+        $this->delete(route('leads.destroy', $b))->assertSessionHas('error');
+        $this->delete(route('leads.destroy', $a))->assertSessionHas('status', 'a@x.test deleted.');
+
+        $this->assertSame(['b@x.test'], Lead::pluck('email')->all());
+        $this->assertSame(0, Message::where('lead_id', $a->id)->count());
+    }
+
+    public function test_all_bounced_leads_can_be_deleted_at_once(): void
+    {
+        $this->paste("a@x.test, A, , office\nb@x.test, B, , office\nc@x.test, C, , office")->assertSessionHasNoErrors();
+        Lead::whereIn('email', ['a@x.test', 'c@x.test'])->get()->each->halt(LeadStatus::Bounced);
+
+        $this->get('/leads?status=bounced')->assertSee('Delete all 2 bounced');
+        $this->delete(route('leads.destroyBounced'))->assertSessionHas('status', '2 bounced leads deleted.');
+
+        $this->assertSame(['b@x.test'], Lead::pluck('email')->all());
+    }
+
+    public function test_the_same_address_can_be_added_again_for_another_vessel(): void
+    {
+        $this->paste("ops@ocean.test\tOcean\t\toffice\tMr. Lee\tMV Star")->assertSessionHasNoErrors();
+        $this->paste("ops@ocean.test\tOcean\t\toffice\tMr. Lee\tMV Moon")->assertSessionHasNoErrors();
+        $this->assertSame(['MV Star', 'MV Moon'], Lead::orderBy('id')->pluck('vessel')->all());
+
+        $this->paste("OPS@ocean.test\tOcean\t\toffice\t\tMV Star")->assertSessionHasErrors(['leads' => 'Line 1: This email is already a lead for this vessel.']);
+        // Two vessels in one paste are fine; the same vessel twice is not.
+        $this->paste("x@y.test\tY\t\toffice\t\tMV A\nx@y.test\tY\t\toffice\t\tMV B")->assertSessionHasNoErrors();
+        $this->paste("z@y.test\tY\t\toffice\t\tMV A\nz@y.test\tY\t\toffice\t\tmv a")->assertSessionHasErrors(['leads' => 'Line 2: the same email and vessel are on line 1.']);
+        // Without a vessel the address can be added once.
+        $this->paste('n@y.test, Y')->assertSessionHasNoErrors();
+        $this->paste('n@y.test, Y')->assertSessionHasErrors('leads');
+    }
+
+    public function test_an_address_that_unsubscribed_or_bounced_cannot_be_added_again(): void
+    {
+        $this->paste("ops@ocean.test\tOcean\t\toffice\t\tMV Star\nold@ocean.test\tOcean\t\toffice\t\tMV Star")->assertSessionHasNoErrors();
+        Lead::where('email', 'ops@ocean.test')->sole()->halt(LeadStatus::Unsubscribed);
+        Lead::where('email', 'old@ocean.test')->sole()->halt(LeadStatus::Bounced);
+
+        $this->paste("ops@ocean.test\tOcean\t\toffice\t\tMV Moon\nold@ocean.test\tOcean\t\toffice\t\tMV Moon")->assertSessionHasErrors('leads');
+        $this->assertSame([
+            'Line 1: ops@ocean.test asked not to be emailed.',
+            'Line 2: emails to old@ocean.test bounce.',
+        ], session('errors')->get('leads'));
+    }
+
+    public function test_unsubscribing_stops_every_lead_of_that_address(): void
+    {
+        $this->paste("ops@ocean.test\tOcean\t\toffice\t\tMV Star\nops@ocean.test\tOcean\t\toffice\t\tMV Moon")->assertSessionHasNoErrors();
+        [$star, $moon] = Lead::orderBy('id')->get()->all();
+
+        $this->post('/unsubscribe/'.$star->unsubscribe_token)->assertOk();
+
+        $this->assertSame([LeadStatus::Unsubscribed, LeadStatus::Unsubscribed], [$star->fresh()->status, $moon->fresh()->status]);
+        $this->assertSame(0, Message::where('status', 'scheduled')->count());
+    }
+
+    public function test_a_list_cannot_be_added_twice_at_the_same_moment(): void
+    {
+        $lock = Cache::lock('add-leads', 120);
+        $this->assertTrue($lock->get()); // another submit of the list is still running
+
+        $this->paste('a@x.test, A, , office')->assertSessionHasErrors(['leads' => 'This list is already being added. Wait a moment and look at the list below.']);
+        $this->assertSame(0, Lead::count());
+
+        $lock->release();
+        $this->paste('a@x.test, A, , office')->assertSessionHasNoErrors();
+    }
+
+    public function test_a_bounced_lead_emailed_today_is_kept_so_the_daily_limit_still_counts_it(): void
+    {
+        $this->paste("a@x.test, A, , office\nb@x.test, B, , office")->assertSessionHasNoErrors();
+        [$a, $b] = Lead::orderBy('id')->get()->all();
+        $a->messages()->where('step', 1)->update(['status' => 'sent', 'claimed_at' => now(), 'sent_at' => now()]);
+        $a->halt(LeadStatus::Bounced);
+        $b->halt(LeadStatus::Bounced);
+
+        $this->delete(route('leads.destroy', $a))->assertSessionHas('error', 'a@x.test was emailed today. It can be deleted tomorrow.');
+        $this->delete(route('leads.destroyBounced'))->assertSessionHas('status', '1 bounced lead deleted. 1 emailed today can be deleted tomorrow.');
+
+        $this->assertSame(['a@x.test'], Lead::pluck('email')->all());
+    }
+
+    public function test_delete_all_bounced_keeps_to_the_department_shown(): void
+    {
+        $supply = Department::create(['name' => 'Supply']);
+        $this->paste("a@x.test, A, Supply, office\nb@x.test, B, , office")->assertSessionHasNoErrors();
+        Lead::all()->each->halt(LeadStatus::Bounced);
+
+        $this->get('/leads?status=bounced&department='.$supply->id)->assertSee('Delete all 1 bounced');
+        $this->delete(route('leads.destroyBounced'), ['department' => (string) $supply->id])->assertSessionHas('status', '1 bounced lead deleted.');
+
+        $this->assertSame(['b@x.test'], Lead::pluck('email')->all());
+    }
+
+    public function test_a_deleted_bounced_address_still_cannot_be_added_again(): void
+    {
+        $this->paste('a@x.test, A, , office')->assertSessionHasNoErrors();
+        Lead::first()->halt(LeadStatus::Bounced);
+        $this->delete(route('leads.destroyBounced'));
+        $this->assertSame(0, Lead::count());
+
+        $this->paste('A@x.test, A, , office')->assertSessionHasErrors(['leads' => 'Line 1: emails to a@x.test bounce.']);
         $this->assertSame(0, Lead::count());
     }
 }

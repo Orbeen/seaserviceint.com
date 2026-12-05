@@ -55,7 +55,8 @@ class VesselSheet
 
         $known = Department::pluck('name')->mapWithKeys(fn ($name) => [mb_strtolower($name) => $name])->all();
         $own = CreateLead::ownAddresses();
-        $blocked = Lead::toBase()->whereIn('status', [LeadStatus::Bounced->value, LeadStatus::Unsubscribed->value])->whereNotNull('email')->orderBy('status')->pluck('status', 'email');
+        $blocked = collect(CreateLead::blockedAddresses())->mapWithKeys(fn ($email) => [$email => LeadStatus::Bounced->value]) // deleted bounced leads
+            ->merge(Lead::toBase()->whereIn('status', [LeadStatus::Bounced->value, LeadStatus::Unsubscribed->value])->whereNotNull('email')->orderBy('status')->pluck('status', 'email'));
         $calls = [];
         foreach ($rows as $i => $cells) {
             $n = $i + 2; // the row number the person sees in the spreadsheet

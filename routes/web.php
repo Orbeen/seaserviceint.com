@@ -42,7 +42,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/leads/import', [LeadController::class, 'import'])->name('leads.import');
     Route::post('/vessels', [LeadController::class, 'storeVessel'])->name('vessels.store');
     Route::put('/vessels/{call}/eta', [LeadController::class, 'updateEta'])->name('vessels.eta');
+    Route::delete('/leads/bounced', [LeadController::class, 'destroyBounced'])->name('leads.destroyBounced');
     Route::get('/leads/{lead}', [LeadController::class, 'show'])->name('leads.show');
+    Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
     Route::post('/leads/{lead}/stop', [LeadController::class, 'stop'])->name('leads.stop');
 
     Route::post('/messages/{message}/retry', [MessageController::class, 'retry'])->name('messages.retry');

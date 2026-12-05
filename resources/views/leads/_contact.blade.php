@@ -37,6 +37,13 @@
         @if ($lead->email && ! in_array($lead->status->value, ['unsubscribed', 'bounced'], true))
             <button type="button" data-email="{{ $lead->id }}" data-to="{{ $lead->email }}" class="mb-1 rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100">Email</button>
         @endif
+        @if ($lead->status->value === 'bounced')
+            <form method="POST" action="{{ route('leads.destroy', $lead) }}" onsubmit="return confirm(@js('Delete '.$lead->email.' and its emails? This cannot be undone.'))">
+                @csrf
+                @method('DELETE')
+                <button class="rounded border border-red-200 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50">Delete</button>
+            </form>
+        @endif
         @if ($lead->status->value === 'active')
             <form method="POST" action="{{ route('leads.stop', $lead) }}" onsubmit="return confirm(@js('Stop all further emails to '.$lead->email.'?'))">
                 @csrf
