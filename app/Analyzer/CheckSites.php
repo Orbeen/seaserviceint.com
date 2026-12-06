@@ -17,8 +17,6 @@ use Throwable;
  */
 class CheckSites
 {
-    private const CHUNK = 5;
-
     /** Reads a homepage; replaced in tests. @var callable(string): array{0:int, 1:array, 2:string} */
     public $fetch = [SafeFetch::class, 'fetch'];
 
@@ -31,7 +29,7 @@ class CheckSites
         if ($url === '' || $key === '' || $words === []) {
             return 0;
         }
-        $sites = Site::where('status', 'pending')->orderBy('id')->limit(self::CHUNK)->get();
+        $sites = Site::where('status', 'pending')->orderBy('id')->limit(Setting::batchSize())->get();
         if ($sites->isEmpty()) {
             return 0;
         }
@@ -39,7 +37,7 @@ class CheckSites
         try {
             $response = Http::withHeaders(['X-API-Key' => $key])->connectTimeout(10)->timeout(90)->post($url.'/analyze', [
                 'domains' => $sites->pluck('domain')->all(),
-                'known_emails' => (object) $sites->filter(fn ($s) => filled($s->snippet_email))->pluck('snippet_email', 'domain')->all(),
+                'known_emails' => (object) $sites->mapWithKeys(fn ($s) => [$s->domain => self::ownEmail((string) $s->snippet_email, $s->domain)])->filter()->all(),
             ]);
         } catch (ConnectionException $e) {
             // Down: they stay pending. Timed out: fail them, so one slow chunk cannot block the queue for good.
@@ -79,9 +77,13 @@ class CheckSites
 
             return;
         }
-        $email = self::email((string) ($result['Contact Email'] ?? '')) ?? self::email((string) $site->snippet_email);
-        $phone = trim((string) ($result['Phone'] ?? ''));
-        $site->phone = in_array($phone, ['', '-'], true) ? null : mb_substr($phone, 0, 500);
+        $email = self::email((string) ($result['Contact Email'] ?? '')) ?? self::ownEmail((string) $site->snippet_email, $site->domain);
+        // Kept whatever the verdict: a site with no email can still be phoned or messaged.
+        $found = fn (string $key) => in_array($v = trim((string) ($result[$key] ?? '')), ['', '-', 'No'], true) ? null : mb_substr($v, 0, 500);
+        $site->fill([
+            'phone' => $found('Phone'), 'facebook' => $found('Facebook'), 'linkedin' => $found('LinkedIn'), 'youtube' => $found('YouTube'),
+            'contact_form' => $found('Contact Form Page') ?? $found('Contact Form'),
+        ]);
         if ($email === null) {
             $this->verdict($site, 'no_email', 'No contact email found.');
 
@@ -119,8 +121,25 @@ class CheckSites
     {
         foreach (preg_split('/[\s,;|]+/', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY) as $candidate) {
             if (filter_var($candidate, FILTER_VALIDATE_EMAIL) && strlen($candidate) <= 255
-                && ! preg_match('/^(no-?reply|do-?not-?reply|example|test)@|@(example|domain|yourdomain|email)\./', $candidate)) {
+                && ! preg_match('/^(no-?reply|do-?not-?reply|example|test)@|@(example|domain|yourdomain|email|sentry[\w.-]*)\.|\.(png|jpe?g|gif|svg|webp|css|js)$/', $candidate)) {
                 return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The first address in a Google snippet that belongs to the site itself: a snippet often quotes
+     * another company's address (a directory, a partner), which must never become this site's lead.
+     */
+    public static function ownEmail(string $text, string $domain): ?string
+    {
+        foreach (preg_split('/[\s,;|]+/', $text, -1, PREG_SPLIT_NO_EMPTY) as $candidate) {
+            $email = self::email($candidate);
+            $host = $email === null ? '' : substr($email, strrpos($email, '@') + 1);
+            if ($host !== '' && ($host === $domain || str_ends_with($host, '.'.$domain) || str_ends_with($domain, '.'.$host))) {
+                return $email;
             }
         }
 

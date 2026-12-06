@@ -310,4 +310,34 @@ class ReplyTest extends TestCase
         $this->assertSame(LeadStatus::Replied, $other->fresh()->status);
         $this->assertSame(LeadStatus::Stopped, $stopped->fresh()->status); // only running sequences are touched
     }
+
+    public function test_a_written_opt_out_unsubscribes_but_the_quoted_footer_and_a_polite_no_do_not(): void
+    {
+        $footer = "\n\nOn Mon, 1 Dec 2026, Seaserv wrote:\n> One\n> --\n> If you would prefer not to receive further emails from us, simply reply \"STOP\".";
+        $cases = [
+            "Hi, we're not interested, please remove us from your list.".$footer => 'stop',
+            "Kindly take me off your mailing list. Thanks" => 'stop',
+            "Do not contact us again." => 'stop',
+            "Thanks for the mail, we're not interested at the moment.".$footer => 'soft',
+            "We already have a local agent in Chittagong, no thanks." => 'soft',
+            "Please send the PDA for MV Star.".$footer => null,
+            "Wrong person, please write to ops@example.com" => null,
+            "Please remove our vessel MV Star from the line-up." => null,
+            "Sounds good.\n\n-----Original Message-----\nFrom: Seaserv\nPlease remove me" => null,
+        ];
+        foreach ($cases as $body => $want) {
+            $this->assertSame($want, ReplyProcessor::optOut($body), $body);
+        }
+
+        $this->process($this->mail(['body' => "Thanks, we're all set.".$footer]));
+        $this->assertSame(LeadStatus::Replied, $this->lead->fresh()->status, 'a polite no is only flagged');
+        $this->actingAs(\App\Models\User::factory()->create());
+        $this->get("/replies/{$this->lead->id}")->assertOk()->assertSee('sounds like a no');
+        $this->post("/replies/{$this->lead->id}/unsubscribe")->assertRedirect()->assertSessionHas('status');
+        $this->assertSame(LeadStatus::Unsubscribed, $this->lead->fresh()->status);
+
+        $again = app(CreateLead::class);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $again->handle(['email' => 'buyer@example.com', 'vessel' => 'MV Next', 'send_choice' => 'office']);
+    }
 }

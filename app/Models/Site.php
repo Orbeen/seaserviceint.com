@@ -25,6 +25,16 @@ class Site extends Model
         return $this->belongsTo(Keyword::class);
     }
 
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function keywordRun(): BelongsTo
+    {
+        return $this->belongsTo(KeywordRun::class);
+    }
+
     /** "https://www.Acme.com/contact" -> "acme.com"; null when it is not a domain. */
     public static function domainOf(string $raw): ?string
     {
@@ -34,9 +44,9 @@ class Site extends Model
         return strlen($host) <= 191 && preg_match('/^([a-z0-9-]+\.)+[a-z]{2,}$/', $host) ? $host : null;
     }
 
-    /** "acme-shipping.com" -> "Acme Shipping": the default company name in the greeting. */
+    /** The name a person typed, else "acme-shipping.com" -> "Acme Shipping": the company name in the greeting. */
     public function companyGuess(): string
     {
-        return ucwords(str_replace(['-', '_'], ' ', explode('.', $this->domain)[0]));
+        return $this->company ?: ucwords(str_replace(['-', '_'], ' ', explode('.', $this->domain)[0]));
     }
 }

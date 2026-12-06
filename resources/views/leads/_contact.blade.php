@@ -13,6 +13,10 @@
             <span class="text-slate-500">No email</span>
         @endif
         @if ($lead->phone)<span class="block text-xs text-slate-500">{{ $lead->phone }}</span>@endif
+        @if ($lead->email_check)
+            <span @class(['block text-xs', 'text-red-700' => $lead->email_check === 'invalid', 'text-emerald-700' => $lead->email_check === 'valid', 'text-slate-500' => $lead->email_check === 'unknown'])
+                  title="{{ $lead->email_check_reply }}">{{ ['invalid' => 'Mailbox does not exist', 'valid' => 'Mailbox exists', 'unknown' => 'Mailbox not confirmed'][$lead->email_check] ?? '' }}</span>
+        @endif
     </td>
     <td class="px-3 py-2">{{ $lead->name }}@if (! $lead->vessel_call_id && $lead->vessel)<span class="block text-xs text-slate-500">{{ $lead->vessel }}</span>@endif @if (! $lead->vessel_call_id)<span class="block text-xs text-slate-500">{{ $lead->company }}</span>@endif</td>
     <td class="px-3 py-2">{{ $lead->department?->name ?? 'General' }}@if ($lead->department_label)<span class="block text-xs text-slate-500">{{ $lead->department_label }}</span>@endif</td>

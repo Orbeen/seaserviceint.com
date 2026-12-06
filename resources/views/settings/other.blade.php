@@ -35,7 +35,16 @@
         </div>
     </section>
 
-    <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save daily limits</button>
+    <section class="rounded-lg border border-slate-200 bg-white p-4">
+        <h2 class="mb-1 font-medium">Address check</h2>
+        <p class="mb-3 text-sm text-slate-500">Before the first email, the mailer asks each address's mail server whether the mailbox exists (nothing is sent). The answer shows under the address on Leads.</p>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="address_check_stops" value="1" @checked(\App\Leads\AddressCheck::stops()) class="mt-0.5">
+            <span>Stop leads whose mailbox does not exist. They become Bounced and are never added again. Unclear answers still get emails.</span>
+        </label>
+    </section>
+
+    <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save</button>
 </form>
 
 <section class="mt-6 rounded-lg border border-slate-200 bg-white p-4">
@@ -140,6 +149,9 @@
         </label>
         <label class="block">Blocked websites (one per line)
             <textarea name="blocked_domains" rows="8" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">{{ \App\Models\Setting::text('blocked_domains') }}</textarea>
+        </label>
+        <label class="block">Websites checked each minute (1 to 50; more is faster but loads the checker)
+            <input type="number" name="checker_batch" min="1" max="50" value="{{ \App\Models\Setting::batchSize() }}" class="mt-1 block w-24 rounded border border-slate-300 px-3 py-2">
         </label>
     </div>
     <button class="mt-3 rounded bg-sky-700 px-3 py-1.5 font-medium text-white">Save Analyzer lists</button>

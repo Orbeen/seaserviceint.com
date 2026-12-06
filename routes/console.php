@@ -1,6 +1,9 @@
 <?php
 
 use App\Analyzer\CheckSites;
+use App\Enums\LeadStatus;
+use App\Leads\AddressCheck;
+use App\Models\Lead;
 use App\Models\User;
 use App\Replies\Sync;
 use App\Sequence\Sender;
@@ -19,6 +22,17 @@ Schedule::call(fn () => app(Sender::class)->run())->name('mail:send')->everyMinu
 Schedule::call(fn () => app(Sync::class)->runAll())->name('mail:sync')->everyFiveMinutes()->withoutOverlapping(10);
 
 Schedule::call(fn () => app(CheckSites::class)->run())->name('sites:check')->everyMinute()->withoutOverlapping(10);
+
+Schedule::call(fn () => app(AddressCheck::class)->run())->name('leads:check-addresses')->everyMinute()->withoutOverlapping(10);
+
+// Looks only: prints what the mail servers say and saves nothing (the bounced leads with --bounced).
+Artisan::command('addresses:check {emails?*} {--bounced}', function (AddressCheck $check) {
+    $emails = $this->option('bounced') ? Lead::where('status', LeadStatus::Bounced->value)->pluck('email')->filter()->unique()->all() : $this->argument('emails');
+    foreach ($emails as $email) {
+        [$result, $reply] = $check->check($email);
+        $this->line(str_pad($result, 8).' '.$email.'  '.$reply);
+    }
+})->purpose('Ask mail servers whether addresses exist, without saving or sending');
 
 Artisan::command('sites:check', function (CheckSites $check) {
     $this->info($check->run().' site(s) checked.');

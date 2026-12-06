@@ -4,6 +4,7 @@ namespace App\Sequence;
 
 use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
+use App\Leads\AddressCheck;
 use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\Message;
@@ -85,6 +86,9 @@ class Sender
             ->where('status', MessageStatus::Scheduled->value)
             ->where('due_at', '<=', now())
             ->whereHas('lead', fn ($q) => $q->where('status', LeadStatus::Active->value))
+            // With address stopping on, a new lead waits for its check, at most 30 minutes, so a broken check never holds mail.
+            ->when(AddressCheck::stops(), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where(fn ($w) => $w->whereNotNull('email_checked_at')
+                ->orWhere('created_at', '<', now()->subMinutes(30)))))
             ->when($firstOnly, fn ($q) => $q->where('step', 1))
             ->unless($this->hasRoomForSearched($mailbox), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('source', '!=', 'search')))
             ->where(fn ($q) => $q->where('step', 1)->orWhereExists(fn ($e) => $e->selectRaw('1')

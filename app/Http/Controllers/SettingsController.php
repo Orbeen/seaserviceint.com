@@ -90,8 +90,9 @@ class SettingsController extends Controller
         foreach (Mailbox::all() as $mailbox) {
             $mailbox->update(['daily_limit' => $v["limit_{$mailbox->key}"]]);
         }
+        \App\Models\Setting::updateOrCreate(['key' => 'address_check_stops'], ['value' => $request->boolean('address_check_stops') ? '1' : '0']);
 
-        return redirect()->route('settings.other')->with('status', 'Daily limits saved.');
+        return redirect()->route('settings.other')->with('status', 'Saved.');
     }
 
     private function departments()

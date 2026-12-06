@@ -4,6 +4,7 @@ use App\Http\Controllers\AnalyzerController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\FinderController;
 use App\Http\Controllers\GmailConnectController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\KeywordController;
@@ -57,10 +58,13 @@ Route::middleware('auth')->group(function () {
     Route::get('/keywords', [KeywordController::class, 'index'])->name('keywords.index');
     Route::post('/keywords', [KeywordController::class, 'store'])->name('keywords.store');
     Route::delete('/keywords', [KeywordController::class, 'destroy'])->name('keywords.destroy');
+    Route::post('/keywords/urgent', [KeywordController::class, 'urgent'])->name('keywords.urgent');
     Route::get('/keywords/state', [KeywordController::class, 'state'])->name('keywords.state');
+    Route::get('/keywords-kpi', [KeywordController::class, 'kpi'])->name('keywords.kpi');
     Route::post('/keywords/{keyword}/search', [KeywordController::class, 'search'])->name('keywords.search');
-    Route::post('/keywords/runs/{keyword}/results', [KeywordController::class, 'results'])->name('keywords.results');
-    Route::post('/keywords/runs/{keyword}/control', [KeywordController::class, 'control'])->name('keywords.control');
+    Route::post('/keywords/runs/{run}/results', [KeywordController::class, 'results'])->name('keywords.results');
+    Route::post('/keywords/runs/{run}/control', [KeywordController::class, 'control'])->name('keywords.control');
+    Route::delete('/keywords/runs/{run}', [KeywordController::class, 'destroy'])->name('keywords.runs.destroy');
     Route::get('/keywords/research', [KeywordResearchController::class, 'index'])->name('keywords.research.index');
     Route::middleware('throttle:120,1')->group(function () {
         Route::post('/keywords/research/suggest', [KeywordResearchController::class, 'suggest'])->name('keywords.research.suggest');
@@ -69,9 +73,16 @@ Route::middleware('auth')->group(function () {
         Route::post('/keywords/research/known', [KeywordResearchController::class, 'known'])->name('keywords.research.known');
     });
 
+    Route::get('/email-finder', [FinderController::class, 'index'])->name('finder.index');
+    Route::post('/email-finder', [FinderController::class, 'store'])->name('finder.store');
+    Route::put('/email-finder/names', [FinderController::class, 'names'])->name('finder.names');
     Route::get('/analyzer', [AnalyzerController::class, 'index'])->name('analyzer.index');
     Route::post('/analyzer', [AnalyzerController::class, 'store'])->name('analyzer.store');
     Route::post('/analyzer/bulk', [AnalyzerController::class, 'bulk'])->name('analyzer.bulk');
+    Route::post('/analyzer/check', [AnalyzerController::class, 'checkList'])->name('analyzer.check');
+    Route::post('/analyzer/csv', [AnalyzerController::class, 'csv'])->name('analyzer.csv');
+    Route::patch('/analyzer/{site}', [AnalyzerController::class, 'update'])->name('analyzer.update');
+    Route::get('/analyzer-kpi', [AnalyzerController::class, 'kpi'])->name('analyzer.kpi');
     Route::put('/settings/analyzer', [AnalyzerController::class, 'settings'])->name('analyzer.settings');
 
     Route::get('/inbox', [InboxController::class, 'home'])->name('inbox');
@@ -81,6 +92,7 @@ Route::middleware('auth')->group(function () {
     Route::redirect('/replies', '/inbox'); // the old Replies menu
     Route::get('/replies/{lead}', [ReplyController::class, 'show'])->name('replies.show');
     Route::post('/replies/{lead}', [ReplyController::class, 'store'])->name('replies.store');
+    Route::post('/replies/{lead}/unsubscribe', [ReplyController::class, 'unsubscribe'])->name('replies.unsubscribe');
 
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');

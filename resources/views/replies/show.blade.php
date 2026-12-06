@@ -7,6 +7,17 @@
 <h1 class="text-xl font-semibold">{{ $lead->name ?: $lead->email }}</h1>
 <p class="mb-4 text-sm text-slate-500">{{ $lead->email }}@if ($lead->vesselCall?->vessel ?? $lead->vessel) · {{ $lead->vesselCall?->vessel ?? $lead->vessel }}@endif · {{ $lead->department?->name ?? 'General' }}@if ($lead->company) · {{ $lead->company }}@endif · {{ $lead->status->label() }} · {{ $lead->mailbox->label() }}</p>
 
+@if ($lead->status !== \App\Enums\LeadStatus::Unsubscribed)
+    @php($soundsNo = $messages->contains(fn ($m) => $m->direction === 'in' && ! $m->is_auto && \App\Replies\ReplyProcessor::optOut((string) $m->body) === 'soft'))
+    <form method="POST" action="{{ route('replies.unsubscribe', $lead) }}" @class(['mb-4 flex flex-wrap items-center gap-3 text-sm', 'rounded-lg border border-amber-300 bg-amber-50 p-3' => $soundsNo])
+          onsubmit="return confirm(@js('Never email '.$lead->email.' again, for any vessel?'))">
+        @csrf
+        @if ($soundsNo)<span class="font-medium text-amber-900">This reply sounds like a no (for example "not interested").</span>@endif
+        <button @class(['rounded px-3 py-1.5', 'bg-amber-700 font-medium text-white hover:bg-amber-800' => $soundsNo, 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50' => ! $soundsNo])>Stop for good</button>
+        <span class="text-xs text-slate-500">This address is never emailed again, for any vessel.</span>
+    </form>
+@endif
+
 <ol class="mb-6 space-y-3">
 @foreach ($messages as $m)
     @php($in = $m->direction === 'in')

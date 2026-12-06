@@ -20,13 +20,23 @@ use Illuminate\Support\Str;
  * matches need an email we already sent to that lead (for a bounce: from
  * this mailbox). Anything else is not ours and is not stored.
  *
- * A real reply stops the sequence. An automatic reply (out of office, delay
- * notice) is kept for reading but changes nothing. A permanent bounce stops
+ * A real reply stops the sequence; one that clearly asks not to be emailed
+ * (optOut() 'stop') unsubscribes the address for good. An automatic reply
+ * (out of office, delay notice) is kept for reading but changes nothing. A permanent bounce stops
  * the sequence as bounced. Unsubscribed and bounced leads keep their status.
  */
 class ReplyProcessor
 {
     private const MAX_BODY = 200_000;
+
+    // Clear requests not to be emailed: the address is unsubscribed at once.
+    private const STRONG = '/\b(unsubscribe|opt (me |us )?out\b|remove (me|us)\b|remove (my|our) (e-?mail|address|contact|name)|from (your|the) (mailing |e-?mail |contact |distribution )?list\b'
+        .'|take (me|us|(my|our) (e-?mail|address|name)) off\b|stop (e-?mailing|mailing|sending|contacting|writing)\b|please stop\b'
+        .'|(do not|don\'?t|dont) (e-?mail|contact|mail|write to|send) (me|us|this address)\b|leave (me|us) alone\b)/iu';
+
+    // A polite no: only flagged on the conversation page, a person decides. "wrong person" is left out: in shipping it usually redirects to another address.
+    private const SOFT = '/\b(not interested|no longer interested|no,? thanks?\b|no thank you|(we are|we\'re|i am|i\'m) all set\b|went with (another|a different|someone else)'
+        .'|not (a fit|for us)\b|pass on this\b|no requirement\b|already (have|use|work with) (an?|our) (own |local |regular |appointed )?(agent|supplier|chandler|vendor|provider|partner)s?\b)/iu';
 
     public function process(Mailbox $mailbox, IncomingMail $mail): ?Message
     {
@@ -119,8 +129,35 @@ class ReplyProcessor
             return;
         }
         if (! $mail->isAutoReply) {
-            self::asksToStop($mail->body) ? $lead->unsubscribe() : $lead->replied();
+            self::optOut($mail->body) === 'stop' ? $lead->unsubscribe() : $lead->replied();
         }
+    }
+
+    /** 'stop' (asks not to be emailed), 'soft' (sounds like a no) or null, from the reply's own text only. */
+    public static function optOut(string $body): ?string
+    {
+        $fresh = self::freshText($body);
+        if (self::asksToStop($fresh) || preg_match(self::STRONG, $fresh)) {
+            return 'stop';
+        }
+
+        return preg_match(self::SOFT, $fresh) ? 'soft' : null;
+    }
+
+    /** The text above the quoted history: every reply quotes our own footer, which says "reply STOP". */
+    public static function freshText(string $body): string
+    {
+        $fresh = [];
+        foreach (preg_split('/\R/u', $body) ?: [] as $line) {
+            $t = trim($line);
+            if (str_starts_with($t, '>') || $t === '--' || preg_match('/\bwrote:$|^-{3,}|^_{5,}|^(from|sent|von|de):\s/iu', $t)
+                || str_contains(mb_strtolower($t), 'prefer not to receive further emails')) {
+                break;
+            }
+            $fresh[] = $line;
+        }
+
+        return implode("\n", $fresh);
     }
 
     /** The footer asks people to reply "STOP": a first line that is only a stop word means unsubscribe. */

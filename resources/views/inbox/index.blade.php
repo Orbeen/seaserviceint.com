@@ -22,7 +22,9 @@
                     <a href="{{ route('replies.show', $m->lead) }}" class="flex flex-col gap-1 border-l-4 border-emerald-500 px-4 py-3 hover:bg-emerald-100 sm:flex-row sm:items-center sm:gap-4">
                         <span class="w-72 shrink-0">
                             <span class="block truncate text-sm font-semibold text-slate-900">{{ $m->from_address }}</span>
-                            <span class="block truncate text-xs text-emerald-900">{{ $m->lead->vesselCall?->vessel ?? ($m->lead->vessel ?: 'No vessel') }} · {{ $m->lead->department?->name ?? 'General' }}</span>
+                            <span class="block truncate text-xs text-emerald-900">{{ $m->lead->vesselCall?->vessel ?? ($m->lead->vessel ?: 'No vessel') }} · {{ $m->lead->department?->name ?? 'General' }}
+                                @if ($m->lead->status === \App\Enums\LeadStatus::Unsubscribed) · <b class="text-red-700">Asked to stop</b>
+                                @elseif (\App\Replies\ReplyProcessor::optOut((string) $m->body) === 'soft') · <b class="text-amber-800">Sounds like a no</b>@endif</span>
                         </span>
                         <span class="min-w-0 flex-1 truncate text-sm"><span class="font-medium">{{ $m->subject !== '' ? $m->subject : '(no subject)' }}</span> <span class="text-slate-600">{{ \Illuminate\Support\Str::limit(preg_replace('/\s+/', ' ', (string) $m->body), 100) }}</span></span>
                         <span class="shrink-0 text-xs text-slate-600">{{ $m->received_at?->format('j M, H:i') }}</span>

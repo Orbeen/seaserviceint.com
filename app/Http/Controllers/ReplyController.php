@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
 use App\Models\Lead;
 use App\Replies\ManualReply;
@@ -40,5 +41,15 @@ class ReplyController extends Controller
         }
 
         return redirect()->route('replies.show', $lead)->with('status', 'Answer sent.');
+    }
+
+    /** "Stop for good" on a reply that says no: the address is never emailed again, for any vessel. */
+    public function unsubscribe(Lead $lead): RedirectResponse
+    {
+        if ($lead->status !== LeadStatus::Unsubscribed) {
+            $lead->unsubscribe();
+        }
+
+        return redirect()->route('replies.show', $lead)->with('status', "{$lead->email} will not be emailed again.");
     }
 }
