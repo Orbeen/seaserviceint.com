@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -31,6 +32,7 @@ class LeadController extends Controller
         $q = trim((string) $request->query('q'));
         $like = '%'.addcslashes($q, '%_\\').'%';
         $contacts = ['department', 'mailbox', 'messages' => fn ($m) => $m->whereNotNull('step')->orderBy('step')];
+        $phase = Lead::phaseFilter($request->query('phase'));
         $matching = fn ($leads) => $leads->when($status, fn ($l) => $l->where('status', $status->value))->inDepartment($request->query('department'));
 
         $calls = VesselCall::query()
@@ -40,6 +42,7 @@ class LeadController extends Controller
             ->when($eta === '' || $eta === 'week', fn ($c) => $c->where('eta', '>=', today()))
             ->when($eta === 'week', fn ($c) => $c->where('eta', '<', today()->addDays(8)))
             ->when($eta === 'passed', fn ($c) => $c->where('eta', '<', today()))
+            ->when($phase === 2, fn ($c) => $c->whereRaw('1 = 0')) // vessels are Phase 1 only
             ->with(['leads' => fn ($l) => $l->with($contacts)->orderBy('id')])
             ->orderBy('eta', in_array($eta, ['passed', 'all'], true) ? 'desc' : 'asc')
             ->paginate(30)
@@ -59,6 +62,7 @@ class LeadController extends Controller
             'mailboxes' => Mailbox::orderBy('key')->get(),
             'status' => $status,
             'eta' => $eta,
+            'phase' => $phase,
             'bounced' => $status === LeadStatus::Bounced ? Lead::where('status', $status->value)->inDepartment($request->query('department'))->count() : 0,
             // shortcut: the popup suggests the 500 newest addresses; any other one can still be typed
             'addresses' => Lead::whereNotNull('email')->where('status', '!=', LeadStatus::Manual->value)->latest('id')->limit(500)->pluck('email')->unique()->values(),
@@ -144,6 +148,7 @@ class LeadController extends Controller
         return Lead::query()
             ->when($status, fn ($q) => $q->where('status', $status->value))
             ->inDepartment($request->query('department'))
+            ->when(Lead::phaseFilter($request->query('phase')), fn ($q, $phase) => $q->where('phase', $phase))
             ->latest('id');
     }
 
@@ -191,6 +196,7 @@ class LeadController extends Controller
     /** The older paste box (email, company, ...), no longer on the page: these leads have no vessel and no ETA. */
     public function store(Request $request, ImportLeads $import): RedirectResponse
     {
+        $phase = (int) ($request->validate(['phase' => ['nullable', Rule::in(array_keys(Lead::PHASES))]])['phase'] ?? 1) ?: 1;
         $start = $request->validate(['start_at' => ['nullable', 'date_format:Y-m-d\TH:i', 'after:now', 'before:'.now()->addDays(60)->toDateTimeString()]], [
             'start_at.after' => 'Pick a start time later than now.',
             'start_at.before' => 'Pick a start time within the next 60 days.',
@@ -199,7 +205,7 @@ class LeadController extends Controller
         $start = $start ? Carbon::createFromFormat('Y-m-d\TH:i', $start) : null; // the app's time zone: Bangladesh
 
         // One list at a time: two submits at once (a double click) would both pass the "already a lead" check.
-        $leads = Cache::lock('add-leads', 120)->get(fn () => $import->handle((string) $request->input('leads'), $start));
+        $leads = Cache::lock('add-leads', 120)->get(fn () => $import->handle((string) $request->input('leads'), $start, $phase));
         if ($leads === false) {
             throw ValidationException::withMessages(['leads' => ['This list is already being added. Wait a moment and look at the list below.']]);
         }
@@ -207,8 +213,8 @@ class LeadController extends Controller
         $perMailbox = $leads->countBy(fn ($lead) => $lead->mailbox->label());
         $parts = collect(['Gmail', 'Office', 'Agency'])->filter(fn ($l) => $perMailbox->has($l))->map(fn ($l) => "{$perMailbox[$l]} {$l}");
 
-        return redirect()->route('leads.index')
-            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.'.$this->sets($leads)
+        return redirect()->route('leads.index', $phase === 2 ? ['phase' => 2] : [])
+            ->with('status', $leads->count().' '.Str::plural('lead', $leads->count()).' added: '.$parts->implode(', ').'.'.($phase === 2 ? ' They get the Phase 2 emails.' : $this->sets($leads))
                 .($start ? ' The first email goes from '.$start->format('j M, H:i').'.' : ''));
     }
 

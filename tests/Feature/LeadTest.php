@@ -46,7 +46,7 @@ class LeadTest extends TestCase
     public function test_mailboxes_and_steps_are_seeded(): void
     {
         $this->assertSame(['agency', 'gmail', 'office'], Mailbox::orderBy('key')->pluck('key')->all());
-        $this->assertSame([0, 2, 4], SequenceStep::orderBy('position')->pluck('day_offset')->all());
+        $this->assertSame([0, 2, 4], SequenceStep::forSet(null)->orderBy('position')->pluck('day_offset')->all());
         $this->assertSame(40, Mailbox::first()->daily_limit);
     }
 
@@ -208,7 +208,7 @@ class LeadTest extends TestCase
         $this->assertSame(40, Mailbox::where('key', 'office')->value('daily_limit'), 'the emails tab leaves the limits alone');
         $this->put('/settings/other', $this->settingsPayload())->assertRedirect('/settings/other')->assertSessionHasNoErrors();
 
-        $this->assertSame([0, 3, 7], SequenceStep::orderBy('position')->pluck('day_offset')->all());
+        $this->assertSame([0, 3, 7], SequenceStep::forSet(null)->orderBy('position')->pluck('day_offset')->all());
         $this->assertSame('Hello {{name}}', SequenceStep::where('position', 1)->value('subject'));
         $this->assertSame('Third', SequenceStep::where('position', 3)->value('body'));
         $this->assertSame(25, Mailbox::where('key', 'office')->value('daily_limit'));
@@ -222,7 +222,7 @@ class LeadTest extends TestCase
         $this->put('/settings', $this->settingsPayload(['day_2' => 4, 'day_3' => 4]))->assertSessionHasErrors('day_3');
         $this->put('/settings', $this->settingsPayload(['day_2' => 0]))->assertSessionHasErrors('day_2');
         $this->put('/settings', $this->settingsPayload(['day_3' => 61]))->assertSessionHasErrors('day_3');
-        $this->assertSame([0, 2, 4], SequenceStep::orderBy('position')->pluck('day_offset')->all());
+        $this->assertSame([0, 2, 4], SequenceStep::forSet(null)->orderBy('position')->pluck('day_offset')->all());
     }
 
     public function test_subject_must_be_one_line_and_limits_in_range(): void

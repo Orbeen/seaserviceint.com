@@ -209,6 +209,6 @@ class DepartmentSequenceTest extends TestCase
 
         $this->delete('/departments/'.$this->ops->id)->assertRedirect('/settings/other');
 
-        $this->assertSame(3, SequenceStep::count());
+        $this->assertSame([3, 0], [SequenceStep::forSet(null)->count(), SequenceStep::whereNotNull('department_id')->count()]);
     }
 }

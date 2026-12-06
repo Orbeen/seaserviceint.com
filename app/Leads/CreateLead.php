@@ -23,10 +23,10 @@ use Illuminate\Validation\ValidationException;
  */
 class CreateLead
 {
-    /** @var array<int, ?int> department id (0 = none) => the set it gets */
+    /** @var array<string, ?int> "phase:department id" (0 = none) => the set it gets */
     private array $sets = [];
 
-    /** @var array<int, Collection> set (0 = General) => its steps */
+    /** @var array<string, Collection> "phase:set" (0 = General) => its steps */
     private array $steps = [];
 
     /** @var ?array<string, int> addresses with a running searched sequence */
@@ -36,13 +36,19 @@ class CreateLead
 
     public const TEMPLATES_MISSING = 'Write the three emails in Settings first.';
 
+    /** The message when a phase's General emails are not written yet. */
+    public static function templatesMissing(int $phase): string
+    {
+        return $phase === 2 ? 'Write the three Phase 2 emails in Settings first.' : self::TEMPLATES_MISSING;
+    }
+
     public function handle(array $data): Lead
     {
         $data['email'] = mb_strtolower(trim((string) ($data['email'] ?? '')));
         $valid = self::validator($data)->validate();
 
-        if (! SequenceStep::allReady()) {
-            throw ValidationException::withMessages(['email' => self::TEMPLATES_MISSING]);
+        if (! SequenceStep::allReady(null, (int) ($valid['phase'] ?? 1))) {
+            throw ValidationException::withMessages(['email' => self::templatesMissing((int) ($valid['phase'] ?? 1))]);
         }
 
         return DB::transaction(fn () => $this->save($valid, $this->picker->pick($valid['send_choice'])));
@@ -61,6 +67,7 @@ class CreateLead
             'company' => [$companyRequired ? 'required' : 'nullable', 'string', 'max:150', $oneLine],
             'vessel' => ['nullable', 'string', 'max:150', $oneLine],
             'send_choice' => ['required', Rule::in(['office', 'agency', 'gmail', 'both'])],
+            'phase' => ['sometimes', 'integer', Rule::in(array_keys(Lead::PHASES))],
         ], [
             'email.unique' => 'This email is already a lead.',
             'email.not_in' => 'This is one of our own mailboxes.',
@@ -103,12 +110,14 @@ class CreateLead
     public function save(array $valid, Mailbox $mailbox, ?CarbonInterface $start = null): Lead
     {
         $departmentId = $valid['department_id'] ?? null;
+        $phase = (int) ($valid['phase'] ?? 1);
         // Read once per request per set: a paste saves up to 1000 leads.
-        if (! array_key_exists($departmentId ?? 0, $this->sets)) { // not ??=: null (General) is a cached answer
-            $this->sets[$departmentId ?? 0] = SequenceStep::setFor($departmentId);
+        $key = $phase.':'.($departmentId ?? 0);
+        if (! array_key_exists($key, $this->sets)) { // not ??=: null (General) is a cached answer
+            $this->sets[$key] = SequenceStep::setFor($departmentId, $phase);
         }
-        $set = $this->sets[$departmentId ?? 0];
-        $steps = $this->steps[$set ?? 0] ??= SequenceStep::forSet($set)->orderBy('position')->get();
+        $set = $this->sets[$key];
+        $steps = $this->steps[$phase.':'.($set ?? 0)] ??= SequenceStep::forSet($set, $phase)->orderBy('position')->get();
 
         $source = $valid['source'] ?? 'manual';
         // Added by hand: it takes over from a searched lead, so one address never gets two sequences.
@@ -120,6 +129,7 @@ class CreateLead
 
         $lead = Lead::create([
             'source' => $source,
+            'phase' => $phase,
             'vessel_call_id' => $valid['vessel_call_id'] ?? null,
             'email' => $valid['email'],
             'phone' => $valid['phone'] ?? null,

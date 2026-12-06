@@ -41,7 +41,8 @@
         @if ($emails->isNotEmpty())
             <form method="POST" action="{{ route('leads.store') }}">
                 @csrf
-                <label for="leads" class="mb-1 block text-sm font-medium">Add to Leads: one per line as "email, company, department". Change the company and add the department, delete lines you don't want.</label>
+                <input type="hidden" name="phase" value="2">
+                <label for="leads" class="mb-1 block text-sm font-medium">Add to Leads as Phase 2 (they get the Phase 2 emails): one per line as "email, company, department". Change the company and add the department, delete lines you don't want.</label>
                 <textarea id="leads" name="leads" rows="{{ min(12, $emails->count() + 1) }}" class="w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm">{{ old('leads', $emails->implode("\n")) }}</textarea>
                 <button class="mt-2 rounded bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800" onclick="return confirm('Add these addresses to Leads? Their emails start going out.')">Add to Leads</button>
             </form>

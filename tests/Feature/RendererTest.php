@@ -23,7 +23,7 @@ class RendererTest extends TestCase
             'mailbox_id' => Mailbox::where('key', 'office')->value('id'), 'unsubscribe_token' => bin2hex(random_bytes(32)),
             'department_id' => $department ? Department::firstOrCreate(['name' => $department])->id : null,
         ]);
-        $body = app(Renderer::class)->render(SequenceStep::where('position', 1)->sole(), $lead, null)['body'];
+        $body = app(Renderer::class)->render(SequenceStep::forSet(null)->where('position', 1)->sole(), $lead, null)['body'];
 
         return strstr($body, "\n\n--\n", true);
     }
@@ -43,9 +43,9 @@ class RendererTest extends TestCase
         $this->assertSame('MV X', $this->body('Acme', null, 'MV X[[ - ETA {{eta}}]]'));
         $lead = Lead::latest('id')->first();
         $lead->update(['vessel_call_id' => \App\Models\VesselCall::create(['vessel' => 'X', 'vessel_key' => 'x', 'eta' => '2026-12-07 14:00'])->id]);
-        $this->assertStringStartsWith('MV X - ETA 7 Dec 2026', app(Renderer::class)->render(SequenceStep::where('position', 1)->sole(), $lead->fresh(), null)['body']);
+        $this->assertStringStartsWith('MV X - ETA 7 Dec 2026', app(Renderer::class)->render(SequenceStep::forSet(null)->where('position', 1)->sole(), $lead->fresh(), null)['body']);
         SequenceStep::where('position', 1)->update(['subject' => 'MV X - ETA {{eta}}']);
-        $second = fn (string $first) => app(Renderer::class)->render(SequenceStep::where('position', 2)->sole(), $lead->fresh(), $first)['subject'];
+        $second = fn (string $first) => app(Renderer::class)->render(SequenceStep::forSet(null)->where('position', 2)->sole(), $lead->fresh(), $first)['subject'];
         $this->assertSame('Re: MV X - ETA 7 Dec 2026', $second('MV {vessel} at {port} - ETA {eta}'));
         $this->assertSame('Re: As sent', $second('As sent'));
     }

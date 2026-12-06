@@ -90,28 +90,28 @@ class Sender
             ->when(AddressCheck::stops(), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where(fn ($w) => $w->whereNotNull('email_checked_at')
                 ->orWhere('created_at', '<', now()->subMinutes(30)))))
             ->when($firstOnly, fn ($q) => $q->where('step', 1))
-            ->unless($this->hasRoomForSearched($mailbox), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('source', '!=', 'search')))
+            ->unless($this->hasRoomForLater($mailbox), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('source', '!=', 'search')->where('phase', 1)))
             ->where(fn ($q) => $q->where('step', 1)->orWhereExists(fn ($e) => $e->selectRaw('1')
                 ->from('messages as prev')
                 ->whereColumn('prev.lead_id', 'messages.lead_id')
                 ->whereRaw('prev.step = messages.step - 1')
                 ->where('prev.status', MessageStatus::Sent->value)))
-            // Leads added by hand always go before leads found by a keyword search.
-            ->orderByRaw("(select case when leads.source = 'search' then 1 else 0 end from leads where leads.id = messages.lead_id)")
+            // Phase 1 leads added by hand go first: a vessel arrives on a set day. Phase 2 and searched leads get what is left.
+            ->orderByRaw("(select case when leads.source = 'search' or leads.phase = 2 then 1 else 0 end from leads where leads.id = messages.lead_id)")
             ->orderBy('due_at')
             ->orderBy('id')
             ->first();
     }
 
-    /** Searched leads only get what today's limit has left after the hand-added emails still due later today. */
-    private function hasRoomForSearched(Mailbox $mailbox): bool
+    /** Phase 2 and searched leads only get what today's limit has left after the Phase 1 hand-added emails still due later today. */
+    private function hasRoomForLater(Mailbox $mailbox): bool
     {
         $used = Message::where('mailbox_id', $mailbox->id)->whereNotNull('step')
             ->whereIn('status', self::COUNTED)->where('claimed_at', '>=', today())->count();
         $waiting = Message::where('mailbox_id', $mailbox->id)->whereNotNull('step')
             ->where('status', MessageStatus::Scheduled->value)
             ->whereBetween('due_at', [now()->addSecond(), today()->endOfDay()])
-            ->whereHas('lead', fn ($q) => $q->where('status', LeadStatus::Active->value)->where('source', '!=', 'search'))
+            ->whereHas('lead', fn ($q) => $q->where('status', LeadStatus::Active->value)->where('source', '!=', 'search')->where('phase', 1))
             ->count();
 
         return $mailbox->daily_limit - $used > $waiting;
@@ -179,8 +179,8 @@ class Sender
             return;
         }
 
-        $set = Lead::whereKey($message->lead_id)->value('sequence_department_id');
-        $offsets = SequenceStep::forSet($set)->pluck('day_offset', 'position');
+        $lead = Lead::find($message->lead_id, ['id', 'phase', 'sequence_department_id']);
+        $offsets = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->pluck('day_offset', 'position');
         $firstSentAt = Message::where('lead_id', $message->lead_id)->where('step', 1)->value('sent_at');
         $fromFirst = Carbon::parse($firstSentAt ?? $message->sent_at)->addDays($offsets[$next->step]);
         $fromThis = $message->sent_at->copy()->addDays($offsets[$next->step] - $offsets[$message->step]);
@@ -298,7 +298,7 @@ class Sender
      */
     private function content(Message $message, Lead $lead, ?string $firstSubject): array
     {
-        $step = SequenceStep::forSet($lead->sequence_department_id)->where('position', $message->step)->sole();
+        $step = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->where('position', $message->step)->sole();
         $ownBody = filled($message->override_body);
         $ownSubject = $message->step === 1 && filled($message->override_subject);
         if ((! $ownBody && blank($step->body)) || ($message->step === 1 && ! $ownSubject && blank($step->subject))) {

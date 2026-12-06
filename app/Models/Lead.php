@@ -14,9 +14,18 @@ class Lead extends Model
 {
     protected $guarded = ['id'];
 
+    /** The two campaigns: Phase 1 writes about a vessel coming to Bangladesh, Phase 2 asks to quote or list us as agent. */
+    public const PHASES = [1 => 'Phase 1 · Vessels', 2 => 'Phase 2 · Agent list'];
+
     protected function casts(): array
     {
-        return ['status' => LeadStatus::class];
+        return ['status' => LeadStatus::class, 'phase' => 'integer'];
+    }
+
+    /** The phase filter on Leads: "1", "2", or anything else for both. */
+    public static function phaseFilter(mixed $value): ?int
+    {
+        return in_array($value, ['1', '2', 1, 2], true) ? (int) $value : null;
     }
 
     public function mailbox(): BelongsTo

@@ -34,10 +34,10 @@ class ImportLeads
      * @throws ValidationException with one message per bad line under "leads"
      */
     /** $startAt: when the first emails may go (null = now); follow-ups count from when each first email really went. */
-    public function handle(string $text, ?CarbonInterface $startAt = null): Collection
+    public function handle(string $text, ?CarbonInterface $startAt = null, int $phase = 1): Collection
     {
-        if (! SequenceStep::allReady()) {
-            $this->fail([CreateLead::TEMPLATES_MISSING]);
+        if (! SequenceStep::allReady(null, $phase)) {
+            $this->fail([CreateLead::templatesMissing($phase)]);
         }
 
         $lines = array_filter(preg_split('/\r\n|\r|\n/', $text), fn ($line) => trim($line) !== '');
@@ -70,7 +70,7 @@ class ImportLeads
             $this->fail($errors);
         }
 
-        return DB::transaction(fn () => new EloquentCollection(array_map(fn ($row) => $this->create->save($row, $this->picker->pick($row['send_choice']), $startAt), $rows)));
+        return DB::transaction(fn () => new EloquentCollection(array_map(fn ($row) => $this->create->save($row + ['phase' => $phase], $this->picker->pick($row['send_choice']), $startAt), $rows)));
     }
 
     /** @return string|null the problem with this line, or null with $row filled in */

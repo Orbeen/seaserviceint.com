@@ -26,6 +26,7 @@
     </ul>
 @endif
 
+@unless ($phase === 2)
 <div class="mb-6 grid items-start gap-4 lg:grid-cols-2">
     <details class="rounded-lg border border-slate-200 bg-white p-4" @if ($addOpen || old('vessel')) open @endif>
         <summary class="cursor-pointer font-medium">Add a vessel</summary>
@@ -90,10 +91,12 @@
         row.querySelector('input').focus();
     });
 </script>
+@endunless
 
 <form method="GET" class="mb-3 flex flex-wrap items-end gap-2 text-sm">
     @if (request('status')) <input type="hidden" name="status" value="{{ request('status') }}"> @endif
     @if (request('department')) <input type="hidden" name="department" value="{{ request('department') }}"> @endif
+    @if ($phase) <input type="hidden" name="phase" value="{{ $phase }}"> @endif
     <div><label for="q" class="mb-1 block text-xs text-slate-600">Search vessel, company or email</label>
         <input id="q" name="q" value="{{ request('q') }}" class="w-64 rounded border border-slate-300 px-2 py-1"></div>
     <div><label for="eta_filter" class="mb-1 block text-xs text-slate-600">ETA</label>
@@ -111,12 +114,19 @@
     <form id="export_form" method="GET" action="{{ route('leads.export') }}" class="mb-3 flex flex-wrap items-center gap-2 text-sm">
         <button id="export_selected" disabled class="rounded border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">Export selected</button>
         <span id="export_count" class="text-xs text-slate-500">Tick contacts below to export them.</span>
-        <a href="{{ route('leads.export', request()->only('status', 'department')) }}" class="text-xs text-sky-700 underline">or export all shown</a>
+        <a href="{{ route('leads.export', request()->only('status', 'department', 'phase')) }}" class="text-xs text-sky-700 underline">or export all shown</a>
     </form>
 </div>
 
+<nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by phase">
+    @php($keepPhase = array_filter(request()->only('department', 'q', 'eta', 'status')))
+    @foreach ([null => 'Both phases'] + \App\Models\Lead::PHASES as $p => $label)
+        <a href="{{ route('leads.index', ($p ? ['phase' => $p] : []) + $keepPhase) }}" @class(['rounded px-3 py-1', 'bg-slate-800 text-white' => $phase === ($p ?: null), 'bg-white border border-slate-200' => $phase !== ($p ?: null)]) @if ($phase === ($p ?: null)) aria-current="page" @endif>{{ $label }}</a>
+    @endforeach
+</nav>
+
 <nav class="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
-    @php($keep = array_filter(request()->only('department', 'q', 'eta')))
+    @php($keep = array_filter(request()->only('department', 'q', 'eta', 'phase')))
     <a href="{{ route('leads.index', $keep) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => ! $status, 'bg-white border border-slate-200' => $status])>All</a>
     @foreach (array_filter(\App\Enums\LeadStatus::cases(), fn ($c) => $c !== \App\Enums\LeadStatus::Manual) as $case)
         <a href="{{ route('leads.index', ['status' => $case->value] + $keep) }}" @class(['rounded-full px-3 py-1', 'bg-sky-700 text-white' => $status === $case, 'bg-white border border-slate-200' => $status !== $case])>{{ $case->label() }}</a>
@@ -133,6 +143,8 @@
     </form>
 @endif
 
+{{-- Phase 2 leads never have a vessel. --}}
+@unless ($phase === 2)
 <div class="space-y-2">
 @forelse ($calls as $call)
     @php($days = (int) today()->diffInDays($call->eta->copy()->startOfDay(), false))
@@ -175,6 +187,7 @@
 @endforelse
 </div>
 <div class="mt-4">{{ $calls->links() }}</div>
+@endunless
 
 @if ($others->isNotEmpty())
     <h2 class="mb-2 mt-6 font-medium">Contacts without a vessel <span class="text-sm font-normal text-slate-500">(custom emails and older leads)</span></h2>

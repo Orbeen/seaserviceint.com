@@ -57,7 +57,7 @@ class Renderer
             ? $fill((string) $step->subject)
             // A first email that went out with a placeholder left as typed ("ETA {eta}"): the follow-up uses today's subject.
             : 'Re: '.(str_contains((string) $firstSubject, '{')
-                ? $fill((string) SequenceStep::where('department_id', $step->department_id)->where('position', 1)->value('subject'))
+                ? $fill((string) SequenceStep::where('department_id', $step->department_id)->where('phase', $step->phase)->where('position', 1)->value('subject'))
                 : $firstSubject);
 
         $body = rtrim($fill((string) $step->body))

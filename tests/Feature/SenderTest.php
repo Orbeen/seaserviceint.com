@@ -61,7 +61,7 @@ class SenderTest extends TestCase
 
     public function test_placeholders(): void
     {
-        $step = SequenceStep::where('position', 1)->sole();
+        $step = SequenceStep::forSet(null)->where('position', 1)->sole();
         $r = app(Renderer::class);
 
         $out = $r->render($step, new Lead(['name' => 'Rahim', 'company' => 'Acme', 'unsubscribe_token' => 't']), null);
@@ -78,13 +78,13 @@ class SenderTest extends TestCase
 
     public function test_followup_subject_is_re_first_subject(): void
     {
-        $out = app(Renderer::class)->render(SequenceStep::where('position', 2)->sole(), new Lead(['unsubscribe_token' => 't']), 'Hello Rahim');
+        $out = app(Renderer::class)->render(SequenceStep::forSet(null)->where('position', 2)->sole(), new Lead(['unsubscribe_token' => 't']), 'Hello Rahim');
         $this->assertSame('Re: Hello Rahim', $out['subject']);
     }
 
     public function test_body_ends_with_unsubscribe_link(): void
     {
-        $out = app(Renderer::class)->render(SequenceStep::where('position', 2)->sole(), new Lead(['unsubscribe_token' => 'tok123']), 'X');
+        $out = app(Renderer::class)->render(SequenceStep::forSet(null)->where('position', 2)->sole(), new Lead(['unsubscribe_token' => 'tok123']), 'X');
         $this->assertStringEndsWith("
 
 --

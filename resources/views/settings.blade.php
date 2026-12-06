@@ -1,23 +1,25 @@
 @extends('layouts.app')
 
-@section('title', 'Settings · '.($set?->name ?? 'General'))
+@section('title', 'Settings · '.$setName)
 
 @section('content')
-@include('settings._tabs', ['current' => $set?->id ?? 'general'])
+@include('settings._tabs', ['current' => $phase === 2 ? 'phase2' : ($set?->id ?? 'general')])
 
-<form method="POST" action="{{ $set ? route('settings.sequence.update', $set) : route('settings.update') }}" class="space-y-6">
+<form method="POST" action="{{ $phase === 2 ? route('settings.phase2.update') : ($set ? route('settings.sequence.update', $set) : route('settings.update')) }}" class="space-y-6">
     @csrf
     @method('PUT')
 
     <section class="rounded-lg border border-slate-200 bg-white p-4">
-        <h2 class="mb-1 font-medium">Emails for {{ $set?->name ?? 'General' }}</h2>
-        @if ($set)
+        <h2 class="mb-1 font-medium">Emails for {{ $setName }}</h2>
+        @if ($phase === 2)
+            <p class="mb-2 text-sm text-slate-500">Phase 2 leads get these: companies abroad found with Keywords, Analyzer or the Email finder, asked to send a quote or list us as their Bangladesh agent. Their department does not change the emails.</p>
+        @elseif ($set)
             <p class="mb-2 text-sm {{ $setReady ? 'text-emerald-700' : 'text-amber-700' }}">
                 {{ $setReady ? "New {$set->name} leads get these emails." : "Not complete: new {$set->name} leads get the General emails until the subject and all three texts are written." }}
                 @if ($setInUse) Leads already use these emails, so every field is required. @endif
             </p>
         @else
-            <p class="mb-2 text-sm text-slate-500">Leads with no department, or whose department has no emails of its own, get these.</p>
+            <p class="mb-2 text-sm text-slate-500">Phase 1 (vessel) leads with no department, or whose department has no emails of its own, get these.</p>
         @endif
         <p class="mb-4 text-sm text-slate-500">You can use <code>@{{recipient}}</code> (the contact person, or "Ocean Line Operations team"), <code>@{{name}}</code>, <code>@{{company}}</code>, <code>@{{department}}</code>, <code>@{{vessel}}</code> and <code>@{{eta}}</code> (the arrival day, like 7 Dec 2026).
             Put a part in double square brackets to leave it out when its value is missing: <code>[[@{{vessel}}, ]]</code>. "Dear <code>@{{company}} @{{department}}</code> team," becomes "Dear Ocean Line Operations team,", or "Dear Ocean Line team," when the lead has no department. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
@@ -43,6 +45,6 @@
         @endforeach
     </section>
 
-    <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save {{ $set?->name ?? 'General' }} emails</button>
+    <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save {{ $setName }} emails</button>
 </form>
 @endsection

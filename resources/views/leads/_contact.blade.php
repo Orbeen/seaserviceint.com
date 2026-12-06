@@ -19,7 +19,7 @@
         @endif
     </td>
     <td class="px-3 py-2">{{ $lead->name }}@if (! $lead->vessel_call_id && $lead->vessel)<span class="block text-xs text-slate-500">{{ $lead->vessel }}</span>@endif @if (! $lead->vessel_call_id)<span class="block text-xs text-slate-500">{{ $lead->company }}</span>@endif</td>
-    <td class="px-3 py-2">{{ $lead->department?->name ?? 'General' }}@if ($lead->department_label)<span class="block text-xs text-slate-500">{{ $lead->department_label }}</span>@endif</td>
+    <td class="px-3 py-2">{{ $lead->department?->name ?? 'General' }}@if ($lead->phase === 2)<span class="block text-xs font-medium text-violet-700">Phase 2</span>@endif @if ($lead->department_label)<span class="block text-xs text-slate-500">{{ $lead->department_label }}</span>@endif</td>
     <td class="px-3 py-2"><span class="rounded-full px-2 py-0.5 text-xs {{ $tone }}">{{ $lead->status->label() }}</span></td>
     <td class="px-3 py-2">
         @if ($lead->messages->isNotEmpty())

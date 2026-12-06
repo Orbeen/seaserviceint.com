@@ -75,6 +75,8 @@ class DashboardController extends Controller
                     ->where('status', MessageStatus::Sent->value)->where('sent_at', '>=', today())->count(),
             ])->values(),
             'pipeline' => Lead::toBase()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status'),
+            'phases' => $this->stats(null, 'leads.phase')->keyBy('grp'),
+            'running' => Lead::toBase()->where('status', LeadStatus::Active->value)->selectRaw('phase, count(*) as n')->groupBy('phase')->pluck('n', 'phase'),
             'departments' => $this->stats(null, 'leads.department_id')
                 ->map(fn ($row) => ['name' => $row['grp'] === null ? 'General' : ($names[$row['grp']] ?? 'Deleted department')] + $row)->sortBy('name')->values(),
             'visits' => $this->stats(null, 'case when exists (select 1 from vessel_calls earlier where earlier.vessel_key = vessel_calls.vessel_key and earlier.eta < vessel_calls.eta) then 2 else 1 end', calls: true)->keyBy('grp'),

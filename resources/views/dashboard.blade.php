@@ -78,6 +78,19 @@
     </dl>
 </section>
 
+<section class="{{ $card }}" aria-labelledby="phase_h">
+    <h2 id="phase_h" class="border-b border-slate-200 px-4 py-3 font-medium">By phase (all time)</h2>
+    <table class="w-full text-sm">
+        <thead><tr>@foreach (['Phase', 'Running leads', 'Sent', 'Replies', 'Reply rate'] as $h)<th scope="col" class="{{ $th }}">{{ $h }}</th>@endforeach</tr></thead>
+        <tbody class="divide-y divide-slate-100">
+            @foreach (\App\Models\Lead::PHASES as $n => $label)
+                @php($v = $phases[$n] ?? ['sequence' => 0, 'custom' => 0, 'replies' => 0, 'emailed' => 0, 'replied' => 0])
+                <tr><th scope="row" class="px-4 py-2 text-left font-normal"><a href="{{ route('leads.index', ['phase' => $n]) }}" class="hover:underline">{{ $label }}</a></th><td class="px-4 py-2">{{ $running[$n] ?? 0 }}</td><td class="px-4 py-2">{{ $v['sequence'] + $v['custom'] }}</td><td class="px-4 py-2">{{ $v['replies'] }}</td><td class="px-4 py-2 font-medium">{{ $rate($v) }}</td></tr>
+            @endforeach
+        </tbody>
+    </table>
+</section>
+
 <div class="grid gap-x-6 lg:grid-cols-2">
     <section class="{{ $card }}" aria-labelledby="dept_h">
         <h2 id="dept_h" class="border-b border-slate-200 px-4 py-3 font-medium">By department (all time)</h2>

@@ -6,8 +6,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * The three email templates of one set: General (department_id null) or a department's own.
- * Only step 1 has a subject; follow-ups reply in its thread.
+ * The three email templates of one set: General (department_id null) or a department's own,
+ * in Phase 1; Phase 2 has one set of its own (department_id null). Only step 1 has a
+ * subject; follow-ups reply in its thread.
  */
 class SequenceStep extends Model
 {
@@ -15,28 +16,29 @@ class SequenceStep extends Model
 
     protected function casts(): array
     {
-        return ['position' => 'integer', 'day_offset' => 'integer'];
+        return ['position' => 'integer', 'day_offset' => 'integer', 'phase' => 'integer'];
     }
 
-    /** The steps of one set: a department id, or null for General. */
-    public function scopeForSet(Builder $query, ?int $departmentId): void
+    /** The steps of one set: a department id, or null for General (Phase 2 only has General). */
+    public function scopeForSet(Builder $query, ?int $departmentId, int $phase = 1): void
     {
+        $query->where('phase', $phase);
         $departmentId === null ? $query->whereNull('department_id') : $query->where('department_id', $departmentId);
     }
 
-    public static function allReady(?int $departmentId = null): bool
+    public static function allReady(?int $departmentId = null, int $phase = 1): bool
     {
-        $steps = static::forSet($departmentId)->orderBy('position')->get();
+        $steps = static::forSet($departmentId, $phase)->orderBy('position')->get();
 
         return $steps->count() === 3
             && filled($steps[0]->subject)
             && $steps->every(fn (self $s) => filled($s->body));
     }
 
-    /** The set a new lead of this department gets: the department's own when complete, else General (null). */
-    public static function setFor(?int $departmentId): ?int
+    /** The set a new lead of this department gets: the department's own when complete, else General (null). Phase 2 is always General. */
+    public static function setFor(?int $departmentId, int $phase = 1): ?int
     {
-        return $departmentId !== null && static::allReady($departmentId) ? $departmentId : null;
+        return $phase === 1 && $departmentId !== null && static::allReady($departmentId) ? $departmentId : null;
     }
 
     /** Creates a department's three empty steps (gaps 0, 2, 4) if it has none yet. */

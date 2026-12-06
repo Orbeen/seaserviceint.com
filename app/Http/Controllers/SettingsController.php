@@ -22,8 +22,8 @@ use Throwable;
  */
 class SettingsController extends Controller
 {
-    /** One tab per email set: General (no department) or a department's own three emails. */
-    public function edit(?Department $department = null): View
+    /** One tab per email set: General (no department), a department's own three emails, or Phase 2's. */
+    public function edit(?Department $department = null, int $phase = 1): View
     {
         if ($department !== null) {
             SequenceStep::ensureSet($department->id);
@@ -31,14 +31,26 @@ class SettingsController extends Controller
 
         return view('settings', [
             'set' => $department,
+            'phase' => $phase,
+            'setName' => $phase === 2 ? 'Phase 2' : ($department?->name ?? 'General'),
             'setReady' => $department !== null && SequenceStep::allReady($department->id),
             'setInUse' => $department !== null && Lead::where('sequence_department_id', $department->id)->exists(),
-            'steps' => SequenceStep::forSet($department?->id)->orderBy('position')->get()->keyBy('position'),
+            'steps' => SequenceStep::forSet($department?->id, $phase)->orderBy('position')->get()->keyBy('position'),
             'departments' => $this->departments(),
         ]);
     }
 
-    public function update(Request $request, ?Department $department = null): RedirectResponse
+    public function editPhase2(): View
+    {
+        return $this->edit(null, 2);
+    }
+
+    public function updatePhase2(Request $request): RedirectResponse
+    {
+        return $this->update($request, null, 2);
+    }
+
+    public function update(Request $request, ?Department $department = null, int $phase = 1): RedirectResponse
     {
         // A department's set may stay empty (its leads get General) until a lead uses it: then a blank would go out.
         $text = $department === null || Lead::where('sequence_department_id', $department->id)->exists() ? 'required' : 'nullable';
@@ -60,18 +72,18 @@ class SettingsController extends Controller
             'day_3.gt' => 'Email 3 must come after email 2.',
         ]);
 
-        DB::transaction(function () use ($v, $department) {
+        DB::transaction(function () use ($v, $department, $phase) {
             if ($department !== null) {
                 SequenceStep::ensureSet($department->id);
             }
-            $steps = fn (int $position) => SequenceStep::forSet($department?->id)->where('position', $position);
+            $steps = fn (int $position) => SequenceStep::forSet($department?->id, $phase)->where('position', $position);
             $steps(1)->update(['subject' => $v['subject_1'], 'body' => $v['body_1']]);
             $steps(2)->update(['body' => $v['body_2'], 'day_offset' => $v['day_2']]);
             $steps(3)->update(['body' => $v['body_3'], 'day_offset' => $v['day_3']]);
         });
 
-        return redirect()->to($department ? route('settings.sequence', $department) : route('settings.edit'))
-            ->with('status', ($department?->name ?? 'General').' emails saved.');
+        return redirect()->to($phase === 2 ? route('settings.phase2') : ($department ? route('settings.sequence', $department) : route('settings.edit')))
+            ->with('status', ($phase === 2 ? 'Phase 2' : ($department?->name ?? 'General')).' emails saved.');
     }
 
     /** The last tab: daily limits, departments, users (admins only) and the mailbox test. */

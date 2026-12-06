@@ -11,24 +11,25 @@
 <body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
 @auth
     <header class="border-b border-slate-200 bg-white">
-        <nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm" aria-label="Main">
+        <nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm" aria-label="Main">
             <span class="font-semibold text-slate-900">SeaServe Mailer</span>
             @php($unreadReplies = \App\Models\Message::where('direction', 'in')->where('is_auto', false)->whereNull('read_at')->count())
             @php($waitingKeywords = \App\Models\KeywordRun::whereIn('status', ['pending', 'searching'])->count())
-            {{-- Grouped by the day's work: send and answer, find new companies, look at results. --}}
+            {{-- Phase 1: people behind vessels coming to Bangladesh. Phase 2: companies abroad, asked to list us as agent. --}}
             @foreach ([
-                null => ['/' => 'Dashboard', '/leads' => 'Leads', '/inbox' => 'Inbox'.($unreadReplies ? " ({$unreadReplies})" : '')],
-                'Find' => ['/email-finder' => 'Email finder', '/keywords' => 'Keywords'.($waitingKeywords ? " ({$waitingKeywords})" : ''), '/analyzer' => 'Analyzer'],
+                null => ['/' => 'Dashboard', '/inbox' => 'Inbox'.($unreadReplies ? " ({$unreadReplies})" : '')],
+                'Phase 1' => ['/leads?phase=1' => 'Vessel leads'],
+                'Phase 2' => ['/leads?phase=2' => 'Agent leads', '/email-finder' => 'Email finder', '/keywords' => 'Keywords'.($waitingKeywords ? " ({$waitingKeywords})" : ''), '/analyzer' => 'Analyzer'],
                 'Reports' => ['/keywords-kpi' => 'Keywords KPI', '/analyzer-kpi' => 'Analyzer KPI'],
             ] as $group => $links)
-                <div class="flex items-center gap-x-4 border-l border-slate-200 pl-6" @if ($group) role="group" aria-label="{{ $group }}" @endif>
+                <div class="flex items-center gap-x-3 border-l border-slate-200 pl-4" @if ($group) role="group" aria-label="{{ $group }}" @endif>
                     @if ($group) <span class="text-xs font-medium uppercase tracking-wide text-slate-400" aria-hidden="true">{{ $group }}</span> @endif
                     @foreach ($links as $path => $label)
                         @include('layouts._navlink')
                     @endforeach
                 </div>
             @endforeach
-            <div class="ml-auto flex items-center gap-x-4">
+            <div class="ml-auto flex items-center gap-x-3">
                 @include('layouts._navlink', ['path' => '/settings', 'label' => 'Settings'])
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf

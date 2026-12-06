@@ -138,8 +138,8 @@ class AnalyzerController extends Controller
 
     private function addLeads(Collection $sites, array $v, CreateLead $create, MailboxPicker $picker): RedirectResponse
     {
-        if (! SequenceStep::allReady()) {
-            throw ValidationException::withMessages(['ids' => CreateLead::TEMPLATES_MISSING]);
+        if (! SequenceStep::allReady(null, 2)) {
+            throw ValidationException::withMessages(['ids' => CreateLead::templatesMissing(2)]);
         }
         $departmentId = isset($v['department_id']) ? (int) $v['department_id'] : null;
         $own = $departmentId ? Department::find($departmentId)?->mailbox : null;
@@ -154,7 +154,7 @@ class AnalyzerController extends Controller
                 continue;
             }
             DB::transaction(function () use ($create, $picker, $own, $check, $departmentId, $site) {
-                $create->save($check->validated() + ['department_id' => $departmentId, 'source' => 'search', 'phone' => $site->phone],
+                $create->save($check->validated() + ['department_id' => $departmentId, 'source' => 'search', 'phase' => 2, 'phone' => $site->phone],
                     $own?->isConnected() ? $own : $picker->pick('both'));
                 $site->update(['status' => 'added']);
             });

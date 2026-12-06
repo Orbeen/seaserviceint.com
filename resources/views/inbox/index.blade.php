@@ -22,7 +22,7 @@
                     <a href="{{ route('replies.show', $m->lead) }}" class="flex flex-col gap-1 border-l-4 border-emerald-500 px-4 py-3 hover:bg-emerald-100 sm:flex-row sm:items-center sm:gap-4">
                         <span class="w-72 shrink-0">
                             <span class="block truncate text-sm font-semibold text-slate-900">{{ $m->from_address }}</span>
-                            <span class="block truncate text-xs text-emerald-900">{{ $m->lead->vesselCall?->vessel ?? ($m->lead->vessel ?: 'No vessel') }} · {{ $m->lead->department?->name ?? 'General' }}
+                            <span class="block truncate text-xs text-emerald-900">{{ $m->lead->phase === 2 ? 'Phase 2 · '.($m->lead->company ?: 'agent list') : ($m->lead->vesselCall?->vessel ?? ($m->lead->vessel ?: 'No vessel')) }} · {{ $m->lead->department?->name ?? 'General' }}
                                 @if ($m->lead->status === \App\Enums\LeadStatus::Unsubscribed) · <b class="text-red-700">Asked to stop</b>
                                 @elseif (\App\Replies\ReplyProcessor::optOut((string) $m->body) === 'soft') · <b class="text-amber-800">Sounds like a no</b>@endif</span>
                         </span>
@@ -47,7 +47,7 @@
                 @continue($reply && ! $reply->read_at) {{-- already on top --}}
                 <li>
                     <a href="{{ $reply ? route('replies.show', $reply->lead) : route('inbox.show', ['mailbox' => $mailbox->key, 'id' => $mail['id']]) }}" class="flex flex-col gap-1 px-4 py-3 hover:bg-slate-50 sm:flex-row sm:items-center sm:gap-4">
-                        <span class="w-72 shrink-0 truncate text-sm">{{ $mail['from'] }}@if ($reply)<span class="block truncate text-xs text-slate-500">Reply · {{ $reply->lead->vesselCall?->vessel ?? ($reply->lead->vessel ?: 'No vessel') }} · {{ $reply->lead->department?->name ?? 'General' }}</span>@endif</span>
+                        <span class="w-72 shrink-0 truncate text-sm">{{ $mail['from'] }}@if ($reply)<span class="block truncate text-xs text-slate-500">Reply · {{ $reply->lead->phase === 2 ? 'Phase 2 · '.($reply->lead->company ?: 'agent list') : ($reply->lead->vesselCall?->vessel ?? ($reply->lead->vessel ?: 'No vessel')) }} · {{ $reply->lead->department?->name ?? 'General' }}</span>@endif</span>
                         <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ $mail['subject'] !== '' ? $mail['subject'] : '(no subject)' }}</span>
                         <span class="shrink-0 text-xs text-slate-500">{{ $mail['date']?->format('j M, H:i') }}</span>
                     </a>

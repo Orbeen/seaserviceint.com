@@ -98,6 +98,8 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::get('/settings/sequences/{department}', [SettingsController::class, 'edit'])->name('settings.sequence');
     Route::put('/settings/sequences/{department}', [SettingsController::class, 'update'])->name('settings.sequence.update');
+    Route::get('/settings/phase-2', [SettingsController::class, 'editPhase2'])->name('settings.phase2');
+    Route::put('/settings/phase-2', [SettingsController::class, 'updatePhase2'])->name('settings.phase2.update');
     Route::get('/settings/other', [SettingsController::class, 'other'])->name('settings.other');
     Route::put('/settings/other', [SettingsController::class, 'updateOther'])->name('settings.other.update');
     Route::post('/settings/mailboxes/{mailbox}/test', [SettingsController::class, 'testMailbox'])->name('settings.test');
