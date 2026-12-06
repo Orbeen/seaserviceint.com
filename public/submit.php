@@ -11,7 +11,7 @@
 
 declare(strict_types=1);
 
-const MAIL_TO       = 'office@seaservint.com';
+const MAIL_TO       = 'operations@seaserviceint.com';
 const MAIL_FROM     = 'website@seaserviceint.com';
 const SITE_NAME     = 'SeaServe Int.';
 const THANK_YOU_URL = '/thank-you';
