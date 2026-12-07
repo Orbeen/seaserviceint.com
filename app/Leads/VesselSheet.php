@@ -9,6 +9,7 @@ use App\Models\VesselCall;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -31,6 +32,7 @@ class VesselSheet
         'department all' => 'label', 'department' => 'department', 'contact' => 'name', 'email' => 'email',
         'lisitng date' => 'listed_on', 'listing date' => 'listed_on', 'lisitng note' => 'note', 'listing note' => 'note',
         'pramary department' => 'label2', 'primary department' => 'label2',
+        'company imo' => 'company_imo', 'address' => 'address', 'website' => 'website', 'web site' => 'website',
     ];
 
     public function __construct(private CreateVesselCall $create) {}
@@ -60,7 +62,7 @@ class VesselSheet
         $calls = [];
         foreach ($rows as $i => $cells) {
             $n = $i + 2; // the row number the person sees in the spreadsheet
-            $row = ['eta' => '', 'vessel' => '', 'company' => '', 'phone' => '', 'country' => '', 'label' => '', 'label2' => '', 'department' => '', 'name' => '', 'email' => '', 'listed_on' => '', 'note' => ''];
+            $row = ['eta' => '', 'vessel' => '', 'company' => '', 'phone' => '', 'country' => '', 'label' => '', 'label2' => '', 'department' => '', 'name' => '', 'email' => '', 'listed_on' => '', 'note' => '', 'company_imo' => '', 'address' => '', 'website' => ''];
             foreach ($header as $c => $field) {
                 if ($field !== null && isset($cells[$c])) {
                     $row[$field] = trim((string) $cells[$c]);
@@ -103,6 +105,10 @@ class VesselSheet
                 }
             }
             $phone = mb_substr($row['phone'], 0, 1000);
+            // Each row's own company (a vessel's manager, owner and ISM manager differ); a bad website is left out, not an error.
+            $website = Lead::website($line($row['website'], 255));
+            $details = ['company' => $line($row['company'], 150) ?: null, 'company_imo' => mb_substr(preg_replace('/\D/', '', $row['company_imo']), 0, 20) ?: null,
+                'address' => $line($row['address'], 500) ?: null, 'website' => Str::isUrl((string) $website, ['http', 'https']) ? $website : null];
             if ($emails === [] && $phone === '') {
                 $result['skipped'][] = "Row {$n}: {$vessel}, no usable email and no phone number.";
 
@@ -125,7 +131,7 @@ class VesselSheet
                         continue; // the same address twice in one department of one arrival
                     }
                     $calls[$key]['contacts'][$id] = ['email' => $email, 'phone' => $phone ?: null, 'name' => $line($row['name'], 100) ?: null,
-                        'department' => $department, 'department_label' => $line($row['label'] ?: $row['label2'], 150) ?: null];
+                        'department' => $department, 'department_label' => $line($row['label'] ?: $row['label2'], 150) ?: null] + $details;
                     $result['contacts']++;
                     $result['phoneOnly'] += $email === null ? 1 : 0;
                     $result['departments'][$department ?? 'General'] = ($result['departments'][$department ?? 'General'] ?? 0) + 1;

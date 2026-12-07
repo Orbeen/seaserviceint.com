@@ -47,6 +47,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/leads/{lead}', [LeadController::class, 'show'])->name('leads.show');
     Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
     Route::post('/leads/{lead}/stop', [LeadController::class, 'stop'])->name('leads.stop');
+    Route::put('/leads/{lead}/contact', [LeadController::class, 'updateContact'])->name('leads.contact');
 
     Route::post('/messages/{message}/retry', [MessageController::class, 'retry'])->name('messages.retry');
     Route::post('/messages/{message}/mark-sent', [MessageController::class, 'markSent'])->name('messages.markSent');

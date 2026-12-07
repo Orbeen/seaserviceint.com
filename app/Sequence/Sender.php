@@ -26,7 +26,9 @@ use Throwable;
  * Sends due sequence emails (cron: every minute), one every `spacing_seconds` per mailbox,
  * so a run sends one or two and the day's emails are spread evenly.
  *
- * A vessel's addresses get emails through its ETA day and nothing after it.
+ * A vessel's addresses get emails through its ETA day and nothing after it: one every
+ * ETA_GAP_DAYS days, with no limit on how many (after email 3, emails 2 and 3 take turns).
+ * One address gets at most one sequence email a day, whatever its leads.
  *
  * Never twice: a row is claimed with one conditional update (scheduled → sending)
  * before anything goes out. When the result is unclear (connection lost, a crash,
@@ -43,6 +45,8 @@ class Sender
     private const RUN_SECONDS = 50;
 
     private const COUNTED = ['sending', 'sent', 'unknown'];
+
+    public const ETA_GAP_DAYS = 2;
 
     public function __construct(private Renderer $renderer, private Sync $sync) {}
 
@@ -90,6 +94,14 @@ class Sender
             ->when(AddressCheck::stops(), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where(fn ($w) => $w->whereNotNull('email_checked_at')
                 ->orWhere('created_at', '<', now()->subMinutes(30)))))
             ->when($firstOnly, fn ($q) => $q->where('step', 1))
+            // One a day per address: the same address can be a lead of several vessels and departments.
+            ->whereNotExists(fn ($e) => $e->selectRaw('1')->from('messages as t')
+                ->join('leads as s', 's.id', '=', 't.lead_id')
+                ->join('leads as me', 'me.email', '=', 's.email')
+                ->whereColumn('me.id', 'messages.lead_id')
+                ->whereNotNull('t.step')
+                ->whereIn('t.status', self::COUNTED)
+                ->where('t.claimed_at', '>=', today()))
             ->unless($this->hasRoomForLater($mailbox), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('source', '!=', 'search')->where('phase', 1)))
             ->where(fn ($q) => $q->where('step', 1)->orWhereExists(fn ($e) => $e->selectRaw('1')
                 ->from('messages as prev')
@@ -165,27 +177,66 @@ class Sender
         }
     }
 
-    /** After a step is sent: time the next step, or finish the lead after the last one. */
+    /**
+     * After a step is sent: time the next step, or finish the lead after the last one.
+     * A vessel's lead gets the next one ETA_GAP_DAYS days later, as long as that is not after the ETA day.
+     */
     public function afterSent(Message $message): void
     {
-        $next = Message::where('lead_id', $message->lead_id)->where('step', $message->step + 1)->first();
+        $lead = Lead::find($message->lead_id);
+        $next = Message::where('lead_id', $lead->id)->where('step', $message->step + 1)->first();
+        $due = $message->sent_at->copy()->addDays(self::ETA_GAP_DAYS);
         if ($next === null) {
-            Lead::whereKey($message->lead_id)->where('status', LeadStatus::Active->value)
-                ->update(['status' => LeadStatus::Finished->value, 'updated_at' => now()]);
+            if ($lead->vesselCall === null || $lead->status !== LeadStatus::Active || ! $this->followUp($message, $due)) {
+                Lead::whereKey($lead->id)->where('status', LeadStatus::Active->value)
+                    ->update(['status' => LeadStatus::Finished->value, 'updated_at' => now()]);
+            }
 
             return;
         }
         if ($next->status !== MessageStatus::Scheduled) {
             return;
         }
+        if ($lead->vesselCall !== null) {
+            $next->update(['due_at' => $due]);
 
-        $lead = Lead::find($message->lead_id, ['id', 'phase', 'sequence_department_id']);
+            return;
+        }
+
         $offsets = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->pluck('day_offset', 'position');
         $firstSentAt = Message::where('lead_id', $message->lead_id)->where('step', 1)->value('sent_at');
         $fromFirst = Carbon::parse($firstSentAt ?? $message->sent_at)->addDays($offsets[$next->step]);
         $fromThis = $message->sent_at->copy()->addDays($offsets[$next->step] - $offsets[$message->step]);
 
         $next->update(['due_at' => $fromFirst->max($fromThis)]);
+    }
+
+    /** A finished vessel lead goes on after its ETA moved later. False when the ETA leaves no day for another email. */
+    public function resume(Lead $lead): bool
+    {
+        $last = $lead->messages()->whereNotNull('step')->where('status', MessageStatus::Sent->value)->orderByDesc('step')->first();
+        if ($last === null || ! $this->followUp($last, $last->sent_at->copy()->addDays(self::ETA_GAP_DAYS)->max(now()))) {
+            return false;
+        }
+        $lead->update(['status' => LeadStatus::Active]);
+
+        return true;
+    }
+
+    /** Schedules the email after $last, when $due is not after the vessel's ETA day. */
+    private function followUp(Message $last, Carbon $due): bool
+    {
+        if ($due->toDateString() > $last->lead->vesselCall->eta->toDateString()) {
+            return false;
+        }
+        Message::firstOrCreate(['lead_id' => $last->lead_id, 'step' => $last->step + 1], [
+            'mailbox_id' => $last->mailbox_id,
+            'direction' => 'out',
+            'status' => MessageStatus::Scheduled,
+            'due_at' => $due,
+        ]);
+
+        return true;
     }
 
     private function sendNext(Mailbox $mailbox): bool
@@ -298,7 +349,7 @@ class Sender
      */
     private function content(Message $message, Lead $lead, ?string $firstSubject): array
     {
-        $step = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->where('position', $message->step)->sole();
+        $step = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->where('position', SequenceStep::positionFor($message->step))->sole();
         $ownBody = filled($message->override_body);
         $ownSubject = $message->step === 1 && filled($message->override_subject);
         if ((! $ownBody && blank($step->body)) || ($message->step === 1 && ! $ownSubject && blank($step->subject))) {

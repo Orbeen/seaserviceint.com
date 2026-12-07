@@ -29,7 +29,7 @@ class CreateVesselCall
 
     /**
      * @param  array{vessel?: mixed, eta?: mixed, company?: mixed, country?: mixed, listed_on?: mixed, note?: mixed, contacts?: mixed}  $data
-     *                                                                                                                                         each contact: email, phone, name, department_id, department_label
+     *                                                                                                                                         each contact: email, phone, name, department_id, department_label, and optionally company, company_imo, address, website
      *
      * @throws ValidationException
      */
@@ -52,6 +52,10 @@ class CreateVesselCall
             'contacts.*.name' => ['nullable', 'string', 'max:100', $oneLine],
             'contacts.*.department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')],
             'contacts.*.department_label' => ['nullable', 'string', 'max:150'],
+            'contacts.*.company' => ['nullable', 'string', 'max:150', $oneLine],
+            'contacts.*.company_imo' => ['nullable', 'string', 'regex:/^\d{1,20}$/'],
+            'contacts.*.address' => ['nullable', 'string', 'max:500'],
+            'contacts.*.website' => ['nullable', 'url:http,https', 'max:255'],
         ], [
             'eta.after_or_equal' => 'The ETA has already passed, so no emails would go.',
             'contacts.*.email.required_without' => 'A contact needs an email or a phone number.',
@@ -90,7 +94,8 @@ class CreateVesselCall
 
         $fields = [
             'vessel_call_id' => $call->id, 'email' => $email, 'phone' => $contact['phone'] ?? null,
-            'name' => $contact['name'] ?? null, 'company' => $call->company, 'vessel' => $call->vessel,
+            'name' => $contact['name'] ?? null, 'company' => $contact['company'] ?? $call->company, 'vessel' => $call->vessel,
+            'company_imo' => $contact['company_imo'] ?? null, 'address' => $contact['address'] ?? null, 'website' => $contact['website'] ?? null,
             'department_id' => $departmentId, 'department_label' => $contact['department_label'] ?? null, 'send_choice' => 'both',
         ];
         if ($email === null) {

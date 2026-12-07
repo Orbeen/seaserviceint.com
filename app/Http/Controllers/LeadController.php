@@ -33,6 +33,7 @@ class LeadController extends Controller
         $like = '%'.addcslashes($q, '%_\\').'%';
         $contacts = ['department', 'mailbox', 'messages' => fn ($m) => $m->whereNotNull('step')->orderBy('step')];
         $phase = Lead::phaseFilter($request->query('phase'));
+        $view = $request->query('view') === 'companies' ? 'companies' : 'vessels';
         $matching = fn ($leads) => $leads->when($status, fn ($l) => $l->where('status', $status->value))->inDepartment($request->query('department'));
 
         $calls = VesselCall::query()
@@ -42,10 +43,10 @@ class LeadController extends Controller
             ->when($eta === '' || $eta === 'week', fn ($c) => $c->where('eta', '>=', today()))
             ->when($eta === 'week', fn ($c) => $c->where('eta', '<', today()->addDays(8)))
             ->when($eta === 'passed', fn ($c) => $c->where('eta', '<', today()))
-            ->when($phase === 2, fn ($c) => $c->whereRaw('1 = 0')) // vessels are Phase 1 only
+            ->when($phase === 2 || $view === 'companies', fn ($c) => $c->whereRaw('1 = 0')) // vessels are Phase 1 only
             ->with(['leads' => fn ($l) => $l->with($contacts)->orderBy('id')])
             ->orderBy('eta', in_array($eta, ['passed', 'all'], true) ? 'desc' : 'asc')
-            ->paginate(30)
+            ->paginate(50)
             ->withQueryString();
 
         // "2nd time": earlier arrivals of the same vessel, for the calls on this page only.
@@ -55,8 +56,15 @@ class LeadController extends Controller
         return view('leads.index', [
             'calls' => $calls,
             'visits' => $visits,
+            'view' => $view,
+            // Every contact grouped by company, then department: what the vessel table spreads over role columns.
+            'companies' => $view !== 'companies' ? null : $this->filtered($request)->where('status', '!=', LeadStatus::Manual->value)
+                ->when($q !== '', fn ($l) => $l->where(fn ($w) => $w->where('email', 'like', $like)->orWhere('company', 'like', $like)
+                    ->orWhere('vessel', 'like', $like)->orWhere('department_label', 'like', $like)->orWhere('phone', 'like', $like)))
+                ->reorder()->orderByRaw('company is null')->orderBy('company')->orderBy('department_id')->orderBy('email')
+                ->with(['department', 'vesselCall'])->paginate(50)->withQueryString(),
             // shortcut: the newest 100 only, no paging; these are custom emails and leads from before vessels
-            'others' => $this->filtered($request)->whereNull('vessel_call_id')->where('status', '!=', LeadStatus::Manual->value)
+            'others' => $view === 'companies' ? collect() : $this->filtered($request)->whereNull('vessel_call_id')->where('status', '!=', LeadStatus::Manual->value)
                 ->when($q !== '', fn ($l) => $l->where(fn ($w) => $w->where('email', 'like', $like)->orWhere('company', 'like', $like)->orWhere('vessel', 'like', $like)))
                 ->with($contacts)->limit(100)->get(),
             'mailboxes' => Mailbox::orderBy('key')->get(),
@@ -269,6 +277,27 @@ class LeadController extends Controller
 
             return $leads->delete();
         });
+    }
+
+    /** The Edit popup on Leads. The email cannot change: the emails sent and the replies belong to it. */
+    public function updateContact(Request $request, Lead $lead): RedirectResponse
+    {
+        $request->merge(['website' => Lead::website($request->input('website'))]);
+        $oneLine = 'not_regex:/[\r\n]/';
+        $valid = $request->validateWithBag('contact', [
+            'name' => ['nullable', 'string', 'max:100', $oneLine],
+            'company' => ['nullable', 'string', 'max:150', $oneLine],
+            'company_imo' => ['nullable', 'string', 'regex:/^\d{1,20}$/'],
+            'phone' => [Rule::requiredIf($lead->email === null), 'nullable', 'string', 'max:1000'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'website' => ['nullable', 'url:http,https', 'max:255'],
+        ], [
+            'company_imo.regex' => 'The company IMO number is digits only.',
+            'phone.required' => 'This contact has no email, so it needs a phone number.',
+        ]);
+        $lead->update(Arr::only($valid, ['name', 'company', 'company_imo', 'phone', 'address', 'website']) + ['whatsapp' => $request->boolean('whatsapp')]);
+
+        return back()->with('status', ($lead->email ?? $lead->phone).' saved.');
     }
 
     public function stop(Lead $lead): RedirectResponse

@@ -22,6 +22,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\Support\FakeTransport;
 use Tests\TestCase;
@@ -87,7 +88,34 @@ class VesselCallTest extends TestCase
 
         $this->send(4);
         $this->assertSame('General one'.Renderer::FOOTER, $leads[0]->messages()->where('step', 1)->value('body'));
+        $this->assertSame(MessageStatus::Scheduled, $leads[2]->messages()->where('step', 1)->value('status'), 'one email a day per address');
+
+        $this->travelTo(Carbon::parse('2026-12-02 09:00', 'Asia/Dhaka'));
+        $this->send();
         $this->assertSame('Ops one'.Renderer::FOOTER, $leads[2]->messages()->where('step', 1)->value('body'));
+    }
+
+    public function test_an_email_every_two_days_through_the_eta_day_with_emails_2_and_3_taking_turns(): void
+    {
+        $call = $this->arrive([['email' => 'a@akij.test']], '2026-12-09 14:00');
+        $lead = $call->leads()->sole();
+        $this->send();
+        foreach (['03', '05', '07', '09'] as $day) {
+            $this->travelTo(Carbon::parse("2026-12-{$day} 12:00", 'Asia/Dhaka'));
+            $this->send();
+        }
+
+        $sent = $lead->messages()->orderBy('step')->get();
+        $this->assertSame([1, 2, 3, 4, 5], $sent->pluck('step')->all());
+        $this->assertSame(['General one', 'Two', 'Three', 'Two', 'Three'], $sent->map(fn ($m) => Str::before($m->body, Renderer::FOOTER))->all());
+        $this->assertSame(['2026-12-01', '2026-12-03', '2026-12-05', '2026-12-07', '2026-12-09'], $sent->map(fn ($m) => $m->sent_at->toDateString())->all());
+        $this->assertSame(['Re: Hello'], $sent->skip(1)->pluck('subject')->unique()->values()->all(), 'one thread, one subject');
+        $this->assertSame(LeadStatus::Finished, $lead->fresh()->status, 'the next one would be after the ETA day');
+        $this->actingAs(User::factory()->create())->get('/leads?phase=1')->assertOk()->assertSee('5 sent, every 2 days through the ETA day');
+
+        $this->assertSame(1, $call->moveEta(Carbon::parse('2026-12-15 08:00', 'Asia/Dhaka')));
+        $this->assertSame(LeadStatus::Active, $lead->fresh()->status);
+        $this->assertSame('2026-12-11', $lead->messages()->where('step', 6)->sole()->due_at->toDateString());
     }
 
     public function test_same_vessel_and_eta_adds_to_the_arrival_and_a_new_eta_is_the_second_time(): void

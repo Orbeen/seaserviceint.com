@@ -1,7 +1,7 @@
 {{-- GET form that keeps the page's other filters; needs $departments. --}}
 @if ($departments->isNotEmpty())
     @php($current = (string) request('department'))
-    <form method="GET" class="mb-3 flex items-center gap-2 text-sm">
+    <form method="GET" class="mb-3 flex flex-wrap items-center gap-2 text-sm">
         @foreach (request()->except(['department', 'page']) as $key => $value)
             @if (is_string($value)) <input type="hidden" name="{{ $key }}" value="{{ $value }}"> @endif
         @endforeach

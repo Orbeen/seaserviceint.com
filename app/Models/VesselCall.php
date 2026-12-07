@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\LeadStatus;
 use App\Enums\MessageStatus;
+use App\Sequence\Sender;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -37,7 +38,8 @@ class VesselCall extends Model
 
     /**
      * Sets a new ETA. When its day is not over, sequences that stopped as "ETA passed" go on
-     * where they stopped (their unsent emails keep the times they had).
+     * where they stopped (their unsent emails keep the times they had), and finished ones
+     * get their next email when the new ETA leaves a day for it.
      *
      * @return int sequences restarted
      */
@@ -54,7 +56,9 @@ class VesselCall extends Model
                 $lead->update(['status' => LeadStatus::Active]);
             }
 
-            return $stopped->count();
+            $finished = $this->leads()->where('status', LeadStatus::Finished->value)->get()->filter(fn (Lead $lead) => app(Sender::class)->resume($lead));
+
+            return $stopped->count() + $finished->count();
         });
     }
 

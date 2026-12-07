@@ -23,6 +23,9 @@
         @endif
         <p class="mb-4 text-sm text-slate-500">You can use <code>@{{recipient}}</code> (the contact person, or "Ocean Line Operations team"), <code>@{{name}}</code>, <code>@{{company}}</code>, <code>@{{department}}</code>, <code>@{{vessel}}</code> and <code>@{{eta}}</code> (the arrival day, like 7 Dec 2026).
             Put a part in double square brackets to leave it out when its value is missing: <code>[[@{{vessel}}, ]]</code>. "Dear <code>@{{company}} @{{department}}</code> team," becomes "Dear Ocean Line Operations team,", or "Dear Ocean Line team," when the lead has no department. Emails 2 and 3 are sent as replies in the thread of email 1, with its subject. An unsubscribe line is added at the end.</p>
+        @if ($phase === 1)
+            <p class="mb-4 text-sm text-slate-500">Vessel leads (with an ETA) get an email every 2 days through the ETA day, however many that is: after email 3, emails 2 and 3 take turns. The day gaps below are for leads without a vessel.</p>
+        @endif
 
         @foreach ([1, 2, 3] as $n)
             <fieldset class="mb-5">

@@ -19,7 +19,15 @@ class Lead extends Model
 
     protected function casts(): array
     {
-        return ['status' => LeadStatus::class, 'phase' => 'integer'];
+        return ['status' => LeadStatus::class, 'phase' => 'integer', 'whatsapp' => 'boolean'];
+    }
+
+    /** A website as typed ("www.x.com") with https:// in front when it has no scheme; null when empty. */
+    public static function website(mixed $url): ?string
+    {
+        $url = trim((string) $url);
+
+        return $url === '' ? null : (preg_match('#^https?://#i', $url) ? $url : 'https://'.$url);
     }
 
     /** The phase filter on Leads: "1", "2", or anything else for both. */
@@ -52,6 +60,13 @@ class Lead extends Model
     public function sequenceDepartment(): BelongsTo
     {
         return $this->belongsTo(Department::class, 'sequence_department_id');
+    }
+
+    /** The email that waits only on its time (the one before it was sent), from the loaded messages; null when none. */
+    public function nextEmail(): ?Message
+    {
+        return $this->messages->first(fn ($m) => $m->status === MessageStatus::Scheduled
+            && ($m->step === 1 || $this->messages->firstWhere('step', $m->step - 1)?->status === MessageStatus::Sent));
     }
 
     public function vesselCall(): BelongsTo

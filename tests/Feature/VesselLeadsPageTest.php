@@ -179,7 +179,49 @@ class VesselLeadsPageTest extends TestCase
     {
         $csv = $this->get('/leads/template')->assertOk()->streamedContent();
         $this->assertStringContainsString('"Pramary Department"', $csv);
-        $this->post('/leads/import', ['text' => $csv, 'confirm' => '1'])->assertSessionHas('status', '2 contacts added for 1 vessel.');
+        $this->post('/leads/import', ['text' => $csv, 'confirm' => '1'])->assertSessionMissing('error')->assertSessionHas('status', '2 contacts added for 1 vessel.');
+    }
+
+    public function test_each_role_has_its_own_company_and_details_and_the_table_has_a_column_per_role(): void
+    {
+        Department::create(['name' => 'Registered owner']);
+        $text = "ETA,Vessel,Company,Company IMO,Website,Address,Department,Email,Phone
+"
+            ."2026-12-07 14:00,AKIJ WAVE,Akij Ship Mgmt,IMO 6145904,www.akij.test,\"Road 1, Ctg\",Operations Department,ops@akij.test,+880 1
+"
+            .'2026-12-07 14:00,AKIJ WAVE,Akij Owners,,javascript://%0Aalert(1),,Registered owner,owner@akij.test,';
+        $this->post('/leads/import', ['text' => $text, 'confirm' => '1'])->assertSessionMissing('error')->assertSessionHas('status', '2 contacts added for 1 vessel.');
+
+        $ops = Lead::firstWhere('email', 'ops@akij.test');
+        $this->assertSame(['Akij Ship Mgmt', '6145904', 'https://www.akij.test', 'Road 1, Ctg'], [$ops->company, $ops->company_imo, $ops->website, $ops->address]);
+        $this->assertSame(['Akij Owners', null], [Lead::firstWhere('email', 'owner@akij.test')->company, Lead::firstWhere('email', 'owner@akij.test')->website], 'a bad website is left out');
+
+        $page = $this->get('/leads?phase=1')->assertOk()->assertSee('>ops@akij.test</a>', false)->getContent();
+        $this->assertMatchesRegularExpression('#<th[^>]*>Operations Department</th><th[^>]*>Registered owner</th>#', $page, 'one column per role, in department order');
+        $this->assertStringContainsString('Akij Owners', $page);
+        $this->assertStringNotContainsString('{{', $page);
+
+        $this->get('/leads?view=companies')->assertOk()->assertSeeInOrder(['Akij Owners', 'owner@akij.test', 'Akij Ship Mgmt', 'IMO 6145904', 'ops@akij.test'])
+            ->assertDontSee('Tick every contact');
+    }
+
+    public function test_edit_changes_only_the_shown_details(): void
+    {
+        $this->post('/vessels', ['vessel' => 'Akij Wave', 'eta' => '2026-12-07T14:00', 'contacts' => [['email' => 'ops@akij.test']]]);
+        $lead = Lead::firstWhere('email', 'ops@akij.test');
+
+        $this->from('/leads')->put("/leads/{$lead->id}/contact", ['company' => 'Akij Mgmt', 'company_imo' => '123', 'phone' => '+880 2', 'whatsapp' => '1',
+            'website' => 'akij.test', 'address' => 'Ctg', 'email' => 'other@x.test', 'status' => 'stopped', 'mailbox_id' => 99])
+            ->assertRedirect('/leads')->assertSessionHas('status', 'ops@akij.test saved.');
+        $lead->refresh();
+        $this->assertSame(['Akij Mgmt', '123', '+880 2', true, 'https://akij.test', 'Ctg', 'ops@akij.test', LeadStatus::Active],
+            [$lead->company, $lead->company_imo, $lead->phone, $lead->whatsapp, $lead->website, $lead->address, $lead->email, $lead->status]);
+
+        $this->from('/leads')->put("/leads/{$lead->id}/contact", ['website' => 'javascript:alert(1)', 'company_imo' => 'IMO1'])
+            ->assertSessionHasErrorsIn('contact', ['website', 'company_imo']);
+        $this->assertSame('https://akij.test', $lead->fresh()->website);
+        $this->from('/leads')->followingRedirects()->put("/leads/{$lead->id}/contact", ['company_imo' => 'IMO1', 'company' => 'Typed'])
+            ->assertSee('The company IMO number is digits only.')->assertSee('value="Typed"', false); // the popup opens again with what was typed
     }
 
     public function test_guest_is_sent_to_login(): void
