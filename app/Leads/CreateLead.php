@@ -139,6 +139,8 @@ class CreateLead
             'company_imo' => $valid['company_imo'] ?? null,
             'address' => $valid['address'] ?? null,
             'website' => $valid['website'] ?? null,
+            'country' => $valid['country'] ?? null,
+            'dept_wise' => (bool) ($valid['dept_wise'] ?? false),
             'vessel' => $valid['vessel'] ?? null,
             'department_id' => $departmentId,
             'sequence_department_id' => $set,

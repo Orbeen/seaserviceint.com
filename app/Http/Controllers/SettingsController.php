@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MessageStatus;
 use App\Models\Department;
 use App\Models\Lead;
 use App\Models\Mailbox;
+use App\Models\Message;
 use App\Models\SequenceStep;
 use App\Models\User;
 use App\Sequence\Renderer;
@@ -60,30 +62,54 @@ class SettingsController extends Controller
                 $fail(implode(', ', $bad).' is not a name the app fills in. Use {{'.implode('}}, {{', Renderer::NAMES).'}}.');
             }
         };
-        $v = $request->validate([
-            'subject_1' => [$text, 'string', 'max:200', 'not_regex:/[\r\n]/', $names],
-            'body_1' => [$text, 'string', 'max:20000', $names],
-            'body_2' => [$text, 'string', 'max:20000', $names],
-            'body_3' => [$text, 'string', 'max:20000', $names],
-            'day_2' => ['required', 'integer', 'min:1', 'max:59'],
-            'day_3' => ['required', 'integer', 'gt:day_2', 'max:60'],
-        ], [
-            'subject_1.not_regex' => 'The subject must be on one line.',
-            'day_3.gt' => 'Email 3 must come after email 2.',
-        ]);
+        $size = max(3, SequenceStep::forSet($department?->id, $phase)->count());
+        $page = $phase === 2 ? route('settings.phase2') : ($department ? route('settings.sequence', $department) : route('settings.edit'));
+        $setName = $phase === 2 ? 'Phase 2' : ($department?->name ?? 'General');
+        if ($request->has('remove')) {
+            return $this->removeLast($department, $phase, $size, $page);
+        }
 
-        DB::transaction(function () use ($v, $department, $phase) {
+        $rules = ['subject_1' => [$text, 'string', 'max:200', 'not_regex:/[\r\n]/', $names], 'body_1' => [$text, 'string', 'max:20000', $names]];
+        $messages = ['subject_1.not_regex' => 'The subject must be on one line.'];
+        for ($n = 2; $n <= $size + 1; $n++) {
+            $last = $n === $size + 1; // the "Add template" fields: saved only when its text is written
+            $rules[$last ? 'body_new' : "body_{$n}"] = [$last ? 'nullable' : $text, 'string', 'max:20000', $names];
+            $rules[$last ? 'day_new' : "day_{$n}"] = [$last ? 'required_with:body_new' : 'required', 'nullable', 'integer', $n === 2 ? 'min:1' : 'gt:day_'.($n - 1), 'max:60'];
+            $messages[($last ? 'day_new' : "day_{$n}").'.gt'] = "Email {$n} must come after email ".($n - 1).'.';
+        }
+        $v = $request->validate($rules, $messages + ['day_new.required_with' => 'Write the days after email 1 for the new email.']);
+
+        DB::transaction(function () use ($v, $department, $phase, $size) {
             if ($department !== null) {
                 SequenceStep::ensureSet($department->id);
             }
             $steps = fn (int $position) => SequenceStep::forSet($department?->id, $phase)->where('position', $position);
             $steps(1)->update(['subject' => $v['subject_1'], 'body' => $v['body_1']]);
-            $steps(2)->update(['body' => $v['body_2'], 'day_offset' => $v['day_2']]);
-            $steps(3)->update(['body' => $v['body_3'], 'day_offset' => $v['day_3']]);
+            for ($n = 2; $n <= $size; $n++) {
+                $steps($n)->update(['body' => $v["body_{$n}"], 'day_offset' => $v["day_{$n}"]]);
+            }
+            if (filled($v['body_new'] ?? null)) {
+                SequenceStep::create(['department_id' => $department?->id, 'phase' => $phase, 'position' => $size + 1, 'day_offset' => $v['day_new'], 'body' => $v['body_new']]);
+            }
         });
 
-        return redirect()->to($phase === 2 ? route('settings.phase2') : ($department ? route('settings.sequence', $department) : route('settings.edit')))
-            ->with('status', ($phase === 2 ? 'Phase 2' : ($department?->name ?? 'General')).' emails saved.');
+        return redirect()->to($page)->with('status', "{$setName} emails saved.");
+    }
+
+    /** Removes the last email of a set, never one of the first three, nor one a lead without a vessel still waits for. */
+    private function removeLast(?Department $department, int $phase, int $size, string $page): RedirectResponse
+    {
+        if ($size <= 3) {
+            return redirect()->to($page)->with('error', 'A set keeps at least three emails.');
+        }
+        $waiting = Message::where('step', $size)->where('status', MessageStatus::Scheduled->value)
+            ->whereHas('lead', fn ($q) => $q->where('phase', $phase)->whereNull('vessel_call_id')->where('sequence_department_id', $department?->id))->count();
+        if ($waiting > 0) {
+            return redirect()->to($page)->with('error', "Email {$size} is still due for {$waiting} ".Str::plural('lead', $waiting).', so it cannot be removed yet.');
+        }
+        SequenceStep::forSet($department?->id, $phase)->where('position', $size)->delete();
+
+        return redirect()->to($page)->with('status', "Email {$size} removed.");
     }
 
     /** The last tab: daily limits, departments, users (admins only) and the mailbox test. */

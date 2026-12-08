@@ -19,7 +19,7 @@ class Lead extends Model
 
     protected function casts(): array
     {
-        return ['status' => LeadStatus::class, 'phase' => 'integer', 'whatsapp' => 'boolean'];
+        return ['status' => LeadStatus::class, 'phase' => 'integer', 'whatsapp' => 'boolean', 'dept_wise' => 'boolean'];
     }
 
     /** A website as typed ("www.x.com") with https:// in front when it has no scheme; null when empty. */

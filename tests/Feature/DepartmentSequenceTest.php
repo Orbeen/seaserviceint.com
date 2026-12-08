@@ -176,6 +176,30 @@ class DepartmentSequenceTest extends TestCase
         $this->assertSame('B2', SequenceStep::forSet($this->ops->id)->where('position', 2)->value('body'));
     }
 
+    public function test_a_fourth_template_is_added_used_in_turn_and_removed_only_when_no_lead_waits_for_it(): void
+    {
+        $this->settings(['body_new' => '', 'day_new' => ''])->assertSessionHasNoErrors();
+        $this->assertSame(3, SequenceStep::forSet(null)->count(), 'an empty "Add template" adds nothing');
+        $this->settings(['body_new' => 'B4', 'day_new' => 5])->assertSessionHasErrors(['day_new' => 'Email 4 must come after email 3.']);
+
+        $this->settings(['body_new' => 'B4', 'day_new' => 9])->assertSessionHas('status', 'General emails saved.');
+        $this->assertSame(['B1', 'B2', 'B3', 'B4'], SequenceStep::forSet(null)->orderBy('position')->pluck('body')->all());
+        $this->get('/settings')->assertSee('Email 4')->assertSee('Remove email 4')->assertSee('Add template (email 5)');
+        $this->settings(['body_4' => '', 'day_4' => 9])->assertSessionHasErrors('body_4');
+
+        // Vessel leads go on after the last template: 2 to the last take turns.
+        $this->assertSame([1, 2, 3, 4, 2, 3, 4, 2], array_map(fn ($s) => SequenceStep::positionFor($s, 4), range(1, 8)));
+        $this->assertSame([1, 2, 3, 2, 3, 2], array_map(fn ($s) => SequenceStep::positionFor($s), range(1, 6)));
+
+        $this->paste('a@x.test, Ocean, , office')->assertSessionHasNoErrors();
+        $this->assertSame([1, 2, 3, 4], Lead::sole()->messages()->orderBy('step')->pluck('step')->all());
+        $this->put('/settings', ['remove' => 4])->assertSessionHas('error', 'Email 4 is still due for 1 lead, so it cannot be removed yet.');
+        Lead::sole()->messages()->where('step', 4)->delete();
+        $this->put('/settings', ['remove' => 4])->assertSessionHas('status', 'Email 4 removed.');
+        $this->put('/settings', ['remove' => 3])->assertSessionHas('error', 'A set keeps at least three emails.');
+        $this->assertSame(3, SequenceStep::forSet(null)->count());
+    }
+
     public function test_general_set_still_requires_every_field(): void
     {
         $this->settings(['body_3' => ''])->assertSessionHasErrors('body_3');

@@ -36,8 +36,7 @@
         @endforeach
     </td>
     <td class="px-3 py-2 text-right">
-        <button type="button" data-edit="{{ json_encode(['url' => route('leads.contact', $lead), 'who' => $lead->email ?? $lead->phone] + $lead->only('name', 'company', 'company_imo', 'phone', 'whatsapp', 'address', 'website')) }}"
-                class="mb-1 rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100">Edit</button>
+        @include('leads._edit_button')
         @if ($lead->email && ! in_array($lead->status->value, ['unsubscribed', 'bounced'], true))
             <button type="button" data-email="{{ $lead->id }}" data-to="{{ $lead->email }}" class="mb-1 rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100">Email</button>
         @endif

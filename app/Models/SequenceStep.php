@@ -6,8 +6,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * The three email templates of one set: General (department_id null) or a department's own,
- * in Phase 1; Phase 2 has one set of its own (department_id null). Only step 1 has a
+ * The email templates of one set (three or more): General (department_id null) or a department's
+ * own, in Phase 1; Phase 2 has one set of its own (department_id null). Only step 1 has a
  * subject; follow-ups reply in its thread.
  */
 class SequenceStep extends Model
@@ -26,17 +26,17 @@ class SequenceStep extends Model
         $departmentId === null ? $query->whereNull('department_id') : $query->where('department_id', $departmentId);
     }
 
-    /** The template of a sequence email: 1 to 3, then 2 and 3 take turns (vessel leads go on until the ETA). */
-    public static function positionFor(int $step): int
+    /** The template of a sequence email: 1 to the last, then 2 to the last take turns (vessel leads go on until the ETA). */
+    public static function positionFor(int $step, int $size = 3): int
     {
-        return $step <= 3 ? $step : 2 + $step % 2;
+        return $step <= $size ? $step : 2 + ($step - 2) % ($size - 1);
     }
 
     public static function allReady(?int $departmentId = null, int $phase = 1): bool
     {
         $steps = static::forSet($departmentId, $phase)->orderBy('position')->get();
 
-        return $steps->count() === 3
+        return $steps->count() >= 3
             && filled($steps[0]->subject)
             && $steps->every(fn (self $s) => filled($s->body));
     }

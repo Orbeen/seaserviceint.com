@@ -221,21 +221,20 @@
 @if ($view === 'companies')
 <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
     <table class="w-full min-w-[52rem] table-fixed text-left text-sm">
-        <colgroup><col class="w-44"><col class="w-36"><col><col class="w-32"><col class="w-32"><col class="w-24"></colgroup>
-        <thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="px-3 py-2 font-medium">Company</th><th class="px-3 py-2 font-medium">Department</th><th class="px-3 py-2 font-medium">Email</th><th class="px-3 py-2 font-medium">Phone</th><th class="px-3 py-2 font-medium">Vessel</th><th class="px-3 py-2 font-medium">Status</th></tr></thead>
+        <colgroup><col class="w-44"><col class="w-40"><col><col class="w-32"><col class="w-16"></colgroup>
+        <thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="px-3 py-2 font-medium">Company</th><th class="px-3 py-2 font-medium">Department · contact</th><th class="px-3 py-2 font-medium">Email · phone · status</th><th class="px-3 py-2 font-medium">Vessel · ETA</th><th class="px-3 py-2"><span class="sr-only">Edit</span></th></tr></thead>
         <tbody>
         @forelse ($companies as $i => $lead)
             @php($first = $i === 0 || $companies[$i - 1]->company !== $lead->company)
             <tr @class(['align-top', 'border-t border-slate-200' => $first])>
-                <td class="px-3 py-1.5">@if ($first)<span class="block truncate font-medium" title="{{ $lead->company }}">{{ $lead->company ?? 'No company' }}</span>@if ($lead->company_imo)<span class="text-xs text-slate-500">IMO {{ $lead->company_imo }}</span>@endif @if ($lead->website)<a href="{{ $lead->website }}" rel="noopener noreferrer" target="_blank" class="block truncate text-xs text-sky-700 hover:underline">{{ preg_replace('#^https?://#', '', $lead->website) }}</a>@endif @endif</td>
-                <td class="px-3 py-1.5"><span class="block truncate">{{ $lead->department?->name ?? 'General' }}</span>@if ($lead->department_label)<span class="block truncate text-xs text-slate-500">{{ $lead->department_label }}</span>@endif</td>
-                <td class="truncate px-3 py-1.5">@if ($lead->email)<a href="{{ route('leads.show', $lead) }}" class="text-sky-700 hover:underline" title="{{ $lead->email }}">{{ $lead->email }}</a>@else<span class="text-slate-500">No email</span>@endif</td>
-                <td class="px-3 py-1.5 text-xs text-slate-600"><span class="block truncate" title="{{ $lead->phone }}">{{ $lead->phone }}</span>@if ($lead->whatsapp)<span class="text-emerald-700">WhatsApp</span>@endif</td>
+                <td class="px-3 py-1.5">@if ($first)<span class="block truncate font-medium" title="{{ $lead->company }}">{{ $lead->company ?? 'No company' }}</span>@if ($lead->country)<span class="block truncate text-xs text-slate-500">{{ $lead->country }}</span>@endif @if ($lead->company_imo)<span class="text-xs text-slate-500">IMO {{ $lead->company_imo }}</span>@endif @if ($lead->website)<a href="{{ $lead->website }}" rel="noopener noreferrer" target="_blank" class="block truncate text-xs text-sky-700 hover:underline">{{ preg_replace('#^https?://#', '', $lead->website) }}</a>@endif @endif</td>
+                <td class="px-3 py-1.5"><span class="block truncate">{{ $lead->department?->name ?? 'General' }}</span>@if ($lead->department_label)<span class="block truncate text-xs text-slate-500" title="{{ $lead->department_label }}">{{ $lead->department_label }}</span>@endif @if ($lead->name)<span class="block truncate text-xs">{{ $lead->name }}</span>@endif</td>
+                <td class="px-3 py-1.5">@include('leads._cell', ['bare' => true])</td>
                 <td class="px-3 py-1.5 text-xs">@if ($lead->vesselCall)<span class="block truncate">{{ $lead->vesselCall->vessel }}</span><span class="text-slate-500">ETA {{ $lead->vesselCall->eta->format('j M') }}</span>@else<span class="text-slate-500">{{ $lead->vessel }}</span>@endif</td>
-                <td class="px-3 py-1.5"><span class="rounded-full px-2 py-0.5 text-xs {{ $lead->status->tone() }}">{{ $lead->status->label() }}</span></td>
+                <td class="px-3 py-1.5 text-right">@include('leads._edit_button')</td>
             </tr>
         @empty
-            <tr><td colspan="6" class="px-3 py-6 text-center text-sm text-slate-500">No contacts here.</td></tr>
+            <tr><td colspan="5" class="px-3 py-6 text-center text-sm text-slate-500">No Dept Wise contacts here. Upload the Dept Wise Contact sheet with "Upload a sheet".</td></tr>
         @endforelse
         </tbody>
     </table>
@@ -327,6 +326,7 @@
             <div><label for="edit_company_imo" class="mb-1 block text-sm">Company IMO</label><input id="edit_company_imo" name="company_imo" inputmode="numeric" pattern="\d*" maxlength="20" value="{{ old('company_imo') }}" class="{{ $input }}"></div>
             <div><label for="edit_name" class="mb-1 block text-sm">Contact person</label><input id="edit_name" name="name" maxlength="100" value="{{ old('name') }}" class="{{ $input }}"></div>
             <div><label for="edit_phone" class="mb-1 block text-sm">Phone</label><input id="edit_phone" name="phone" maxlength="1000" value="{{ old('phone') }}" class="{{ $input }}"></div>
+            <div><label for="edit_country" class="mb-1 block text-sm">Country</label><input id="edit_country" name="country" maxlength="100" value="{{ old('country') }}" class="{{ $input }}"></div>
         </div>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="edit_whatsapp" name="whatsapp" value="1" @checked(old('whatsapp'))> This phone number is on WhatsApp</label>
         <div><label for="edit_website" class="mb-1 block text-sm">Website</label><input id="edit_website" name="website" maxlength="255" placeholder="www.example.com" value="{{ old('website') }}" class="{{ $input }}"></div>
@@ -361,7 +361,7 @@
             document.getElementById('edit_url').value = c.url;
             document.getElementById('edit_who').textContent = c.who ?? '';
             document.getElementById('edit_who_in').value = c.who ?? '';
-            for (const f of ['company', 'company_imo', 'name', 'phone', 'website', 'address']) document.getElementById('edit_' + f).value = c[f] ?? '';
+            for (const f of ['company', 'company_imo', 'name', 'phone', 'country', 'website', 'address']) document.getElementById('edit_' + f).value = c[f] ?? '';
             document.getElementById('edit_whatsapp').checked = !!c.whatsapp;
             dialog.querySelector('[role=alert]')?.remove();
             dialog.showModal();

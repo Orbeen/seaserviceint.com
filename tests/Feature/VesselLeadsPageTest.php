@@ -178,31 +178,48 @@ class VesselLeadsPageTest extends TestCase
     public function test_sample_sheet_downloads_and_reads_back(): void
     {
         $csv = $this->get('/leads/template')->assertOk()->streamedContent();
-        $this->assertStringContainsString('"Pramary Department"', $csv);
+        $this->assertStringNotContainsString('Pramary', $csv);
+        $this->assertStringContainsString(',Country,', $csv);
         $this->post('/leads/import', ['text' => $csv, 'confirm' => '1'])->assertSessionMissing('error')->assertSessionHas('status', '2 contacts added for 1 vessel.');
     }
 
     public function test_each_role_has_its_own_company_and_details_and_the_table_has_a_column_per_role(): void
     {
         Department::create(['name' => 'Registered owner']);
-        $text = "ETA,Vessel,Company,Company IMO,Website,Address,Department,Email,Phone
-"
-            ."2026-12-07 14:00,AKIJ WAVE,Akij Ship Mgmt,IMO 6145904,www.akij.test,\"Road 1, Ctg\",Operations Department,ops@akij.test,+880 1
-"
-            .'2026-12-07 14:00,AKIJ WAVE,Akij Owners,,javascript://%0Aalert(1),,Registered owner,owner@akij.test,';
-        $this->post('/leads/import', ['text' => $text, 'confirm' => '1'])->assertSessionMissing('error')->assertSessionHas('status', '2 contacts added for 1 vessel.');
+        // The Main Contacts tab: two "IMO number" columns (ship, then company), one row per role.
+        $main = fn (string $owner) => "ETA,Vessel,IMO number,IMO number,Role,Company,Address,Date of effect,Web site,Department,Contact person,Email,Phone:,Country\n"
+            ."2026-12-07 14:00,AKIJ WAVE,9876543,IMO 6145904,Operations Department,Akij Ship Mgmt,\"Road 1, Ctg\",since 01/01/2025,www.akij.test,,,ops@akij.test,+880 1,Bangladesh\n"
+            ."2026-12-07 14:00,AKIJ WAVE,9876543,,Registered owner,{$owner},,,javascript://%0Aalert(1),,,owner@akij.test,,Unknown\n"
+            ."2026-12-07 14:00,AKIJ WAVE,9876543,,ISM Manager,Akij ISM,,,Nothing found,,,Nothing found,Not Found,#ERROR!\n"
+            .'2026-12-07 14:00,AKIJ WAVE,9876543,Wrong vessel,Wrong vessel,,,,,,,,,';
+        $this->post('/leads/import', ['text' => $main('Akij Owners')])->assertOk()->assertSee('Main Contacts: the Vessels tab')
+            ->assertSee('Row 4: AKIJ WAVE, no usable email and no phone number.')->assertSee('Row 5: marked "Wrong vessel".');
+        $this->post('/leads/import', ['text' => $main('Akij Owners'), 'confirm' => '1'])->assertSessionMissing('error')->assertSessionHas('status', '2 contacts added for 1 vessel.');
 
         $ops = Lead::firstWhere('email', 'ops@akij.test');
-        $this->assertSame(['Akij Ship Mgmt', '6145904', 'https://www.akij.test', 'Road 1, Ctg'], [$ops->company, $ops->company_imo, $ops->website, $ops->address]);
-        $this->assertSame(['Akij Owners', null], [Lead::firstWhere('email', 'owner@akij.test')->company, Lead::firstWhere('email', 'owner@akij.test')->website], 'a bad website is left out');
+        $this->assertSame(['Akij Ship Mgmt', '6145904', 'https://www.akij.test', 'Road 1, Ctg', 'Bangladesh', false], [$ops->company, $ops->company_imo, $ops->website, $ops->address, $ops->country, $ops->dept_wise]);
+        $this->assertSame(['Akij Owners', null, null], [Lead::firstWhere('email', 'owner@akij.test')->company, Lead::firstWhere('email', 'owner@akij.test')->website, Lead::firstWhere('email', 'owner@akij.test')->country], 'a bad website and "Unknown" are left out');
 
         $page = $this->get('/leads?phase=1')->assertOk()->assertSee('>ops@akij.test</a>', false)->getContent();
         $this->assertMatchesRegularExpression('#<th[^>]*>Operations Department</th><th[^>]*>Registered owner</th>#', $page, 'one column per role, in department order');
         $this->assertStringContainsString('Akij Owners', $page);
         $this->assertStringNotContainsString('{{', $page);
 
-        $this->get('/leads?view=companies')->assertOk()->assertSeeInOrder(['Akij Owners', 'owner@akij.test', 'Akij Ship Mgmt', 'IMO 6145904', 'ops@akij.test'])
-            ->assertDontSee('Tick every contact');
+        // The same sheet again corrects a role's company; nothing is added twice.
+        $this->post('/leads/import', ['text' => $main('Akij Owning Co'), 'confirm' => '1'])
+            ->assertSessionHas('status', '0 contacts added for 1 vessel. 1 contact already there got the details from the sheet.');
+        $this->assertSame('Akij Owning Co', Lead::firstWhere('email', 'owner@akij.test')->company);
+
+        // The Dept Wise tab: a date-only ETA joins the same arrival, and its contacts are on the Companies tab only.
+        $dept = "Company,Vessel,ETA,Port,Phone:,Country,Department All,Department,Contact,Email,Lisitng Date,Lisitng Note,Pramary Department\n"
+            .'AKIJ GROUP,AKIJ WAVE,7-Dec-26,"Chittagong, Bangladesh (BDCGP)",+880 2,Bangladesh,Crewing,Crewing & Manning Department,Mr Karim,crew@akij.test,1-Dec-26,Google,Crewing';
+        $this->post('/leads/import', ['text' => $dept])->assertOk()->assertSee('value="dept" checked', false)->assertDontSee('already has an arrival');
+        $this->post('/leads/import', ['text' => $dept, 'confirm' => '1'])->assertSessionHas('status', '1 contact added for 1 vessel.');
+        $this->assertSame(1, VesselCall::count());
+        $this->assertSame(['AKIJ GROUP', 'Bangladesh', true], [Lead::firstWhere('email', 'crew@akij.test')->company, Lead::firstWhere('email', 'crew@akij.test')->country, Lead::firstWhere('email', 'crew@akij.test')->dept_wise]);
+        $this->get('/leads?phase=1')->assertDontSee('>crew@akij.test</a>', false)->assertDontSee('<th class="px-3 py-2 font-medium">Crewing', false);
+        $this->get('/leads?view=companies')->assertOk()->assertSeeInOrder(['AKIJ GROUP', 'Bangladesh', 'Crewing &amp; Manning Department', 'Crewing', 'Mr Karim', 'crew@akij.test', 'Copy'], false)
+            ->assertDontSee('>ops@akij.test</a>', false)->assertDontSee('Tick every contact');
     }
 
     public function test_edit_changes_only_the_shown_details(): void
@@ -247,5 +264,20 @@ class VesselLeadsPageTest extends TestCase
             ->assertSee('Row 4: the ETA "13/13/2026" is not a date')
             ->assertSee('Check before saving')->assertSee('Akij Wave already has an arrival with ETA 7 Dec 2026, 14:00.')
             ->assertDontSee('MIRELA already has');
+    }
+
+    public function test_sheet_reads_month_first_dates_when_a_row_shows_it_and_warns_when_none_does(): void
+    {
+        $page = $this->post('/leads/import', ['text' => implode("\n", [self::HEADER,
+            '12/15/2026  2:00:00 PM,ONE,X,,,,,,a@x.test,,,', // Excel's month/day, with its double space
+            '12/16/2026 14:00,TWO,X,,,,,,b@x.test,,,',
+            '12/05/2026 09:00,THREE,X,,,,,,c@x.test,,,', // month first too, because the rows above say so
+            '21-Dec-26,FOUR,X,,,,,,d@x.test,,,',
+        ])])->assertOk();
+        $page->assertSee('15 Dec 2026, 14:00')->assertSee('16 Dec 2026, 14:00')->assertSee('5 Dec 2026, 09:00')->assertSee('21 Dec 2026, 00:00')
+            ->assertDontSee('were read as day/month');
+
+        $this->post('/leads/import', ['text' => self::HEADER."\n05/12/2026 09:00,THREE,X,,,,,,c@x.test,,,"])->assertOk()
+            ->assertSee('5 Dec 2026, 09:00')->assertSee('Dates like 5/12 were read as day/month.');
     }
 }

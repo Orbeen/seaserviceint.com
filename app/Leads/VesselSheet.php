@@ -14,9 +14,11 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * The team's contact sheet ("ETA, Vessel, Company, Phone, Country, Department All, Department,
- * Contact, Email, Lisitng Date, Lisitng Note, Pramary Department"), as a CSV file or as rows
- * copied from the spreadsheet. read() only looks (the preview); save() stores what read() kept.
+ * The team's two contact sheets, as a CSV file or as rows copied from the spreadsheet:
+ * Main Contacts ("ETA, Vessel, IMO number, IMO number, Role, Company, Address, ..., Email, Phone, Country"),
+ * one row per role of a vessel, shown on the Vessels tab; and Dept Wise Contact ("Company, Vessel, ETA,
+ * Port, Phone, Country, Department All, Department, Contact, Email, ..."), shown on the Companies tab.
+ * read() only looks (the preview); save() stores what read() kept.
  *
  * Rows with the same vessel and ETA are one arrival. A cell with several emails is several
  * contacts. "Dept not found" or an empty department is General; several departments in one
@@ -24,7 +26,7 @@ use Throwable;
  */
 class VesselSheet
 {
-    public const MAX_ROWS = 500;
+    public const MAX_ROWS = 2000;
 
     /** Header as typed in the sheet (lowercased, without a trailing colon) => our field. */
     private const COLUMNS = [
@@ -33,7 +35,12 @@ class VesselSheet
         'lisitng date' => 'listed_on', 'listing date' => 'listed_on', 'lisitng note' => 'note', 'listing note' => 'note',
         'pramary department' => 'label2', 'primary department' => 'label2',
         'company imo' => 'company_imo', 'address' => 'address', 'website' => 'website', 'web site' => 'website',
+        // Main Contacts: the first "IMO number" is the ship's, the second the company's.
+        'role' => 'role', 'contact person' => 'name', 'imo number' => 'ship_imo', 'date of effect' => 'in_effect',
     ];
+
+    /** Values the team writes in a cell they could not fill. */
+    private const NOTHING = ['nothing found', 'not found', 'unknown', '#error!', 'n/a', '-'];
 
     public function __construct(private CreateVesselCall $create) {}
 
@@ -41,11 +48,17 @@ class VesselSheet
      * @return array{calls: list<array>, skipped: list<string>, warnings: list<string>, error: ?string, contacts: int, phoneOnly: int,
      *               departments: array<string, int>, newDepartments: list<string>}
      */
-    public function read(string $text): array
+    public function read(string $text, ?string $list = null): array
     {
-        $result = ['calls' => [], 'skipped' => [], 'warnings' => [], 'error' => null, 'contacts' => 0, 'phoneOnly' => 0, 'departments' => [], 'newDepartments' => []];
+        $result = ['calls' => [], 'skipped' => [], 'warnings' => [], 'error' => null, 'contacts' => 0, 'phoneOnly' => 0, 'departments' => [], 'newDepartments' => [], 'list' => 'main'];
         $rows = self::rows($text);
         $header = array_map(fn ($h) => self::COLUMNS[rtrim(mb_strtolower(trim((string) $h)), ': ')] ?? null, array_shift($rows) ?? []);
+        if (count($imo = array_keys($header, 'ship_imo', true)) > 1) {
+            $header[$imo[1]] = 'company_imo';
+        }
+        // Main Contacts has roles (or ship IMO numbers, or "Date of effect"); the Dept Wise sheet has none. The person may choose.
+        $result['list'] = in_array($list, ['main', 'dept'], true) ? $list
+            : (array_intersect(['role', 'ship_imo', 'in_effect'], $header) !== [] ? 'main' : 'dept');
         foreach (['eta' => 'ETA', 'vessel' => 'Vessel', 'email' => 'Email'] as $field => $title) {
             if (! in_array($field, $header, true)) {
                 return ['error' => "The first row must be the column titles, and the \"{$title}\" column is missing."] + $result;
@@ -59,14 +72,26 @@ class VesselSheet
         $own = CreateLead::ownAddresses();
         $blocked = collect(CreateLead::blockedAddresses())->mapWithKeys(fn ($email) => [$email => LeadStatus::Bounced->value]) // deleted bounced leads
             ->merge(Lead::toBase()->whereIn('status', [LeadStatus::Bounced->value, LeadStatus::Unsubscribed->value])->whereNotNull('email')->orderBy('status')->pluck('status', 'email'));
+        // A slash date is day/month unless a row of this sheet shows month first (12/15/2026); asked about when no row tells.
+        $slash = collect($rows)->map(fn ($cells) => preg_match('#^\s*(\d{1,2})/(\d{1,2})/#', (string) ($cells[array_search('eta', $header, true)] ?? ''), $m) ? [(int) $m[1], (int) $m[2]] : null)->filter();
+        $dayFirst = $slash->contains(fn ($d) => $d[0] > 12) || ! $slash->contains(fn ($d) => $d[1] > 12);
+        if ($slash->isNotEmpty() && ! $slash->contains(fn ($d) => max($d) > 12)) {
+            $result['warnings'][] = 'Dates like '.implode('/', $slash->first()).' were read as day/month. If the sheet writes the month first, change those ETAs to a form like 2026-12-15 14:00 and upload again.';
+        }
         $calls = [];
         foreach ($rows as $i => $cells) {
             $n = $i + 2; // the row number the person sees in the spreadsheet
-            $row = ['eta' => '', 'vessel' => '', 'company' => '', 'phone' => '', 'country' => '', 'label' => '', 'label2' => '', 'department' => '', 'name' => '', 'email' => '', 'listed_on' => '', 'note' => '', 'company_imo' => '', 'address' => '', 'website' => ''];
+            $row = ['eta' => '', 'vessel' => '', 'company' => '', 'phone' => '', 'country' => '', 'label' => '', 'label2' => '', 'department' => '', 'name' => '', 'email' => '', 'listed_on' => '', 'note' => '', 'company_imo' => '', 'address' => '', 'website' => '', 'role' => '', 'ship_imo' => '', 'in_effect' => ''];
             foreach ($header as $c => $field) {
                 if ($field !== null && isset($cells[$c])) {
-                    $row[$field] = trim((string) $cells[$c]);
+                    $value = trim((string) $cells[$c]);
+                    $row[$field] = in_array(mb_strtolower($value), self::NOTHING, true) ? '' : $value;
                 }
+            }
+            if (mb_strtolower($row['role']) === 'wrong vessel' || mb_strtolower($row['company_imo']) === 'wrong vessel') {
+                $result['skipped'][] = "Row {$n}: marked \"Wrong vessel\".";
+
+                continue;
             }
             if (implode('', $row) === '') {
                 continue;
@@ -74,9 +99,9 @@ class VesselSheet
             $line = fn (string $v, int $max) => mb_substr(trim(preg_replace('/\s+/', ' ', $v)), 0, $max);
             $vessel = $line($row['vessel'], 150);
             try {
-                // A slash date is day/month/year here; PHP alone would read it as month/day.
                 $day = preg_replace_callback('#^(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})(?!\d)#',
-                    fn ($m) => sprintf('%04d-%02d-%02d', strlen($m[3]) === 2 ? 2000 + (int) $m[3] : $m[3], $m[2], $m[1]), $row['eta']);
+                    fn ($m) => sprintf('%04d-%02d-%02d', strlen($m[3]) === 2 ? 2000 + (int) $m[3] : $m[3], $dayFirst ? $m[2] : $m[1], $dayFirst ? $m[1] : $m[2]),
+                    preg_replace('/\s+/', ' ', $row['eta']));
                 $eta = $day === '' ? null : Carbon::parse($day);
             } catch (Throwable) {
                 $eta = null;
@@ -108,7 +133,8 @@ class VesselSheet
             // Each row's own company (a vessel's manager, owner and ISM manager differ); a bad website is left out, not an error.
             $website = Lead::website($line($row['website'], 255));
             $details = ['company' => $line($row['company'], 150) ?: null, 'company_imo' => mb_substr(preg_replace('/\D/', '', $row['company_imo']), 0, 20) ?: null,
-                'address' => $line($row['address'], 500) ?: null, 'website' => Str::isUrl((string) $website, ['http', 'https']) ? $website : null];
+                'address' => $line($row['address'], 500) ?: null, 'website' => Str::isUrl((string) $website, ['http', 'https']) ? $website : null,
+                'country' => preg_match("/^\p{L}[\p{L} .'()-]*$/u", $row['country']) ? $line($row['country'], 100) : null, 'dept_wise' => $result['list'] === 'dept'];
             if ($emails === [] && $phone === '') {
                 $result['skipped'][] = "Row {$n}: {$vessel}, no usable email and no phone number.";
 
@@ -116,7 +142,7 @@ class VesselSheet
             }
 
             $departments = [];
-            foreach (preg_split('/[;\r\n]+/', $row['department']) as $name) {
+            foreach (preg_split('/[;\r\n]+/', $row['department'] ?: $row['role']) as $name) {
                 $name = $line($name, 60);
                 $departments[] = $name === '' || mb_strtolower($name) === 'dept not found' ? null : ($known[mb_strtolower($name)] ?? $name);
             }
@@ -142,7 +168,8 @@ class VesselSheet
             }
         }
         foreach ($calls as $call) {
-            $other = VesselCall::where('vessel_key', VesselCall::key($call['vessel']))->where('eta', '>=', today())->where('eta', '!=', $call['eta'])->orderBy('eta')->first();
+            $other = VesselCall::where('vessel_key', VesselCall::key($call['vessel']))->where('eta', '>=', today())
+                ->whereDate('eta', '!=', Carbon::parse($call['eta'])->toDateString())->orderBy('eta')->first(); // a same-day ETA joins that arrival
             if ($other !== null) {
                 $result['warnings'][] = "{$call['vessel']} already has an arrival with ETA {$other->eta->format('j M Y, H:i')}. Saving adds a second arrival, and its contacts get the three emails again. If only the ETA changed, cancel and use \"Change ETA\" on Leads instead.";
             }
@@ -156,7 +183,7 @@ class VesselSheet
     /**
      * Saves what read() kept: new departments first (they use the General emails until their own are written).
      *
-     * @return array{vessels: int, contacts: int} what was added; contacts already there are not counted
+     * @return array{vessels: int, contacts: int, updated: int} what was added, and the contacts already there whose details changed
      *
      * @throws ValidationException
      */
@@ -164,6 +191,7 @@ class VesselSheet
     {
         return DB::transaction(function () use ($read) {
             $before = Lead::count();
+            $this->create->updated = 0;
             $ids = [];
             foreach ($read['calls'] as $call) {
                 foreach ($call['contacts'] as $c => $contact) {
@@ -176,7 +204,7 @@ class VesselSheet
                 $this->create->handle($call);
             }
 
-            return ['vessels' => count($read['calls']), 'contacts' => Lead::count() - $before];
+            return ['vessels' => count($read['calls']), 'contacts' => Lead::count() - $before, 'updated' => $this->create->updated];
         });
     }
 

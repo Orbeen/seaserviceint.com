@@ -349,7 +349,9 @@ class Sender
      */
     private function content(Message $message, Lead $lead, ?string $firstSubject): array
     {
-        $step = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->where('position', SequenceStep::positionFor($message->step))->sole();
+        $set = SequenceStep::forSet($lead->sequence_department_id, $lead->phase)->get()->keyBy('position');
+        $step = $set->get(SequenceStep::positionFor($message->step, $set->count()))
+            ?? throw new InvalidArgumentException("Email {$message->step} of this lead's email set is missing. Check Settings, then press Retry.");
         $ownBody = filled($message->override_body);
         $ownSubject = $message->step === 1 && filled($message->override_subject);
         if ((! $ownBody && blank($step->body)) || ($message->step === 1 && ! $ownSubject && blank($step->subject))) {

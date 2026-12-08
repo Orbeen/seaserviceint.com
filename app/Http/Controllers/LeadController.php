@@ -34,17 +34,18 @@ class LeadController extends Controller
         $contacts = ['department', 'mailbox', 'messages' => fn ($m) => $m->whereNotNull('step')->orderBy('step')];
         $phase = Lead::phaseFilter($request->query('phase'));
         $view = $request->query('view') === 'companies' ? 'companies' : 'vessels';
-        $matching = fn ($leads) => $leads->when($status, fn ($l) => $l->where('status', $status->value))->inDepartment($request->query('department'));
+        // The Vessels tab shows Main Contacts; the Dept Wise sheet's contacts are on the Companies tab.
+        $matching = fn ($leads) => $leads->where('dept_wise', false)->when($status, fn ($l) => $l->where('status', $status->value))->inDepartment($request->query('department'));
 
         $calls = VesselCall::query()
             ->when($q !== '', fn ($c) => $c->where(fn ($w) => $w->where('vessel', 'like', $like)->orWhere('company', 'like', $like)
                 ->orWhereHas('leads', fn ($l) => $l->where('email', 'like', $like))))
-            ->when($status || $request->filled('department'), fn ($c) => $c->whereHas('leads', $matching))
+            ->whereHas('leads', $matching)
             ->when($eta === '' || $eta === 'week', fn ($c) => $c->where('eta', '>=', today()))
             ->when($eta === 'week', fn ($c) => $c->where('eta', '<', today()->addDays(8)))
             ->when($eta === 'passed', fn ($c) => $c->where('eta', '<', today()))
             ->when($phase === 2 || $view === 'companies', fn ($c) => $c->whereRaw('1 = 0')) // vessels are Phase 1 only
-            ->with(['leads' => fn ($l) => $l->with($contacts)->orderBy('id')])
+            ->with(['leads' => fn ($l) => $l->where('dept_wise', false)->with($contacts)->orderBy('id')])
             ->orderBy('eta', in_array($eta, ['passed', 'all'], true) ? 'desc' : 'asc')
             ->paginate(50)
             ->withQueryString();
@@ -57,12 +58,12 @@ class LeadController extends Controller
             'calls' => $calls,
             'visits' => $visits,
             'view' => $view,
-            // Every contact grouped by company, then department: what the vessel table spreads over role columns.
-            'companies' => $view !== 'companies' ? null : $this->filtered($request)->where('status', '!=', LeadStatus::Manual->value)
+            // The Dept Wise sheet's contacts, grouped by company, then department.
+            'companies' => $view !== 'companies' ? null : $this->filtered($request)->where('dept_wise', true)->where('status', '!=', LeadStatus::Manual->value)
                 ->when($q !== '', fn ($l) => $l->where(fn ($w) => $w->where('email', 'like', $like)->orWhere('company', 'like', $like)
                     ->orWhere('vessel', 'like', $like)->orWhere('department_label', 'like', $like)->orWhere('phone', 'like', $like)))
                 ->reorder()->orderByRaw('company is null')->orderBy('company')->orderBy('department_id')->orderBy('email')
-                ->with(['department', 'vesselCall'])->paginate(50)->withQueryString(),
+                ->with(['department', 'vesselCall', 'messages' => fn ($m) => $m->whereNotNull('step')->orderBy('step')])->paginate(50)->withQueryString(),
             // shortcut: the newest 100 only, no paging; these are custom emails and leads from before vessels
             'others' => $view === 'companies' ? collect() : $this->filtered($request)->whereNull('vessel_call_id')->where('status', '!=', LeadStatus::Manual->value)
                 ->when($q !== '', fn ($l) => $l->where(fn ($w) => $w->where('email', 'like', $like)->orWhere('company', 'like', $like)->orWhere('vessel', 'like', $like)))
@@ -104,7 +105,7 @@ class LeadController extends Controller
         if (trim($text) === '') {
             return redirect()->route('leads.index')->with('error', 'Choose a CSV file or paste the rows first.');
         }
-        $read = $sheet->read($text);
+        $read = $sheet->read($text, $request->input('list'));
         if ($read['error'] !== null) {
             return redirect()->route('leads.index')->with('error', $read['error']);
         }
@@ -119,7 +120,8 @@ class LeadController extends Controller
         }
 
         return redirect()->route('leads.index')
-            ->with('status', "{$saved['contacts']} ".Str::plural('contact', $saved['contacts'])." added for {$saved['vessels']} ".Str::plural('vessel', $saved['vessels']).'.');
+            ->with('status', "{$saved['contacts']} ".Str::plural('contact', $saved['contacts'])." added for {$saved['vessels']} ".Str::plural('vessel', $saved['vessels']).'.'
+                .($saved['updated'] ? " {$saved['updated']} ".Str::plural('contact', $saved['updated']).' already there got the details from the sheet.' : ''));
     }
 
     /** An empty sheet with the column titles and one example row. */
@@ -128,8 +130,8 @@ class LeadController extends Controller
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['ETA', 'Vessel', 'Company', 'Phone:', 'Country', 'Department All', 'Department', 'Contact', 'Email', 'Lisitng Date', 'Lisitng Note', 'Pramary Department']);
-            fputcsv($out, [now()->addDays(7)->format('Y-m-d 14:00'), 'EXAMPLE VESSEL', 'Example Shipping Ltd', '+880 1700 000000', 'Bangladesh', 'Port Operations', 'Operations Department', 'Mr Rahim', 'ops@example.com, ops2@example.com', now()->format('j-M-y'), 'Company website', 'Operations Department']);
+            fputcsv($out, ['ETA', 'Vessel', 'Company', 'Phone:', 'Country', 'Department All', 'Department', 'Contact', 'Email', 'Lisitng Date', 'Lisitng Note']);
+            fputcsv($out, [now()->addDays(7)->format('Y-m-d 14:00'), 'EXAMPLE VESSEL', 'Example Shipping Ltd', '+30 210 000 0000', 'Greece', 'Port Operations', 'Operations Department', 'Mr Nikos', 'ops@example.com, ops2@example.com', now()->format('j-M-y'), 'Company website']);
             fclose($out);
         }, 'seaserve-leads-sample.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
@@ -291,11 +293,12 @@ class LeadController extends Controller
             'phone' => [Rule::requiredIf($lead->email === null), 'nullable', 'string', 'max:1000'],
             'address' => ['nullable', 'string', 'max:500'],
             'website' => ['nullable', 'url:http,https', 'max:255'],
+            'country' => ['nullable', 'string', 'max:100', $oneLine],
         ], [
             'company_imo.regex' => 'The company IMO number is digits only.',
             'phone.required' => 'This contact has no email, so it needs a phone number.',
         ]);
-        $lead->update(Arr::only($valid, ['name', 'company', 'company_imo', 'phone', 'address', 'website']) + ['whatsapp' => $request->boolean('whatsapp')]);
+        $lead->update(Arr::only($valid, ['name', 'company', 'company_imo', 'phone', 'address', 'website', 'country']) + ['whatsapp' => $request->boolean('whatsapp')]);
 
         return back()->with('status', ($lead->email ?? $lead->phone).' saved.');
     }

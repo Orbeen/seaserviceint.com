@@ -1,10 +1,13 @@
-{{-- One contact in a role column of the vessel table; needs $lead with messages (steps only) loaded. --}}
+{{-- One contact in a role column of the vessel table, or ($bare) in the Companies table, which shows the company itself; needs $lead with messages (steps only) loaded. --}}
 @php
     $next = $lead->nextEmail();
     $problem = $lead->messages->first(fn ($m) => in_array($m->status->value, ['failed', 'unknown'], true));
 @endphp
 <div class="min-w-0 not-first:mt-2 not-first:border-t not-first:border-slate-100 not-first:pt-2">
-    <p class="truncate font-medium" title="{{ $lead->company }}">{{ $lead->company ?? '—' }}@if ($lead->company_imo) <span class="text-xs font-normal text-slate-500">IMO {{ $lead->company_imo }}</span>@endif</p>
+    @unless ($bare ?? false)
+        <p class="truncate font-medium" title="{{ $lead->company }}">{{ $lead->company ?? '—' }}@if ($lead->company_imo) <span class="text-xs font-normal text-slate-500">IMO {{ $lead->company_imo }}</span>@endif</p>
+        @if ($lead->country) <p class="truncate text-xs text-slate-500">{{ $lead->country }}</p> @endif
+    @endunless
     @if ($lead->email)
         <p class="flex min-w-0 items-center gap-1">
             <a href="{{ route('leads.show', $lead) }}" class="truncate text-sky-700 hover:underline" title="{{ $lead->email }}">{{ $lead->email }}</a>
@@ -18,6 +21,6 @@
         @if ($next && $lead->status->value === 'active') · next {{ $next->due_at->format('j M') }} @endif
     </p>
     @if ($problem)
-        <p class="text-xs {{ $problem->status->value === 'unknown' ? 'text-amber-700' : 'text-red-700' }}">Email {{ $problem->step }} {{ $problem->status->value === 'unknown' ? 'may have been sent' : 'not sent' }}: open the row</p>
+        <p class="text-xs {{ $problem->status->value === 'unknown' ? 'text-amber-700' : 'text-red-700' }}">Email {{ $problem->step }} {{ $problem->status->value === 'unknown' ? 'may have been sent' : 'not sent' }}: {{ ($bare ?? false) ? 'open the address' : 'open the row' }}</p>
     @endif
 </div>

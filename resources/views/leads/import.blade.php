@@ -21,7 +21,8 @@
         <p class="mt-2 text-amber-700">New {{ Str::plural('department', count($read['newDepartments'])) }}, made when you save: {{ implode('; ', $read['newDepartments']) }}.
             They get the General emails until their own are written in Settings.</p>
     @endif
-    <p class="mt-2 text-xs text-slate-500">A contact that is already in the same vessel's list is not added twice.</p>
+    <p class="mt-2 text-xs text-slate-500">A contact that is already in the same vessel's list is not added twice: it gets this sheet's company, IMO, address, website, country and phone.
+        A vessel already listed on the same day keeps one arrival.</p>
 </section>
 
 @if ($read['warnings'])
@@ -54,7 +55,7 @@
                     <td class="px-3 py-2">{{ $call['company'] }}</td>
                     <td class="px-3 py-2">
                         @foreach ($call['contacts'] as $c)
-                            <span class="block">{{ $c['email'] ?? $c['phone'] }} <span class="text-xs text-slate-500">{{ $c['department'] ?? 'General' }}</span></span>
+                            <span class="block">{{ $c['email'] ?? $c['phone'] }} <span class="text-xs text-slate-500">{{ $c['department'] ?? 'General' }}@if ($c['company']) · {{ $c['company'] }}@endif @if ($c['country']) · {{ $c['country'] }}@endif</span></span>
                         @endforeach
                     </td>
                 </tr>
@@ -64,10 +65,15 @@
     </div>
 @endif
 
-<form method="POST" action="{{ route('leads.import') }}" class="flex items-center gap-3">
+<form method="POST" action="{{ route('leads.import') }}" class="flex flex-wrap items-center gap-3">
     @csrf
     <input type="hidden" name="confirm" value="1">
     <textarea name="text" class="hidden" aria-hidden="true" tabindex="-1">{{ $text }}</textarea>
+    <fieldset class="basis-full rounded-lg border border-slate-200 bg-white p-3 text-sm">
+        <legend class="px-1 font-medium">Read as</legend>
+        <label class="mr-4"><input type="radio" name="list" value="main" @checked($read['list'] === 'main')> Main Contacts: the Vessels tab</label>
+        <label><input type="radio" name="list" value="dept" @checked($read['list'] === 'dept')> Dept Wise Contact: the Companies tab</label>
+    </fieldset>
     @if ($read['calls'])
         <button class="rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-800">Save and start emails</button>
     @endif

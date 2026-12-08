@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\Mailbox;
 use App\Models\SequenceStep;
 use App\Models\VesselCall;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -25,6 +26,9 @@ use Illuminate\Validation\ValidationException;
  */
 class CreateVesselCall
 {
+    /** Contacts already in an arrival whose details this upload changed. */
+    public int $updated = 0;
+
     public function __construct(private CreateLead $create, private MailboxPicker $picker) {}
 
     /**
@@ -56,6 +60,8 @@ class CreateVesselCall
             'contacts.*.company_imo' => ['nullable', 'string', 'regex:/^\d{1,20}$/'],
             'contacts.*.address' => ['nullable', 'string', 'max:500'],
             'contacts.*.website' => ['nullable', 'url:http,https', 'max:255'],
+            'contacts.*.country' => ['nullable', 'string', 'max:100', $oneLine],
+            'contacts.*.dept_wise' => ['nullable', 'boolean'],
         ], [
             'eta.after_or_equal' => 'The ETA has already passed, so no emails would go.',
             'contacts.*.email.required_without' => 'A contact needs an email or a phone number.',
@@ -67,11 +73,15 @@ class CreateVesselCall
         }
 
         return DB::transaction(function () use ($v) {
-            $call = VesselCall::firstOrCreate(
-                ['vessel_key' => VesselCall::key($v['vessel']), 'eta' => Carbon::parse($v['eta'])->toDateTimeString()],
-                ['vessel' => trim(preg_replace('/\s+/', ' ', $v['vessel'])), 'company' => $v['company'] ?? null, 'country' => $v['country'] ?? null,
-                    'listed_on' => $v['listed_on'] ?? null, 'note' => $v['note'] ?? null],
-            );
+            // One arrival per vessel and day: the Dept Wise sheet has only the date, Main Contacts the hour too.
+            $eta = Carbon::parse($v['eta']);
+            $call = VesselCall::where('vessel_key', VesselCall::key($v['vessel']))->whereDate('eta', $eta->toDateString())->orderBy('eta')->first();
+            if ($call !== null && $call->eta->format('H:i') === '00:00' && $eta->format('H:i') !== '00:00') {
+                $call->update(['eta' => $eta]);
+            }
+            $call ??= VesselCall::create(['vessel_key' => VesselCall::key($v['vessel']), 'eta' => $eta->toDateTimeString(),
+                'vessel' => trim(preg_replace('/\s+/', ' ', $v['vessel'])), 'company' => $v['company'] ?? null, 'country' => $v['country'] ?? null,
+                'listed_on' => $v['listed_on'] ?? null, 'note' => $v['note'] ?? null]);
             foreach ($v['contacts'] as $contact) {
                 $this->add($call, $contact);
             }
@@ -88,7 +98,17 @@ class CreateVesselCall
         $same = $call->leads()
             ->when($departmentId === null, fn ($q) => $q->whereNull('department_id'), fn ($q) => $q->where('department_id', $departmentId))
             ->when($email, fn ($q) => $q->where('email', $email), fn ($q) => $q->whereNull('email')->where('phone', $contact['phone']));
-        if ($same->exists() || ($email && Lead::where('email', $email)->whereIn('status', [LeadStatus::Unsubscribed->value, LeadStatus::Bounced->value])->exists()) || ($email && CreateLead::blockedAddresses($email) !== [])) { // or a deleted bounced lead
+        // Already there: the sheet's details win (a new upload of Main Contacts corrects each role's company).
+        if ($lead = $same->first()) {
+            $lead->fill(array_filter(Arr::only($contact, ['company', 'company_imo', 'address', 'website', 'country', 'name', 'phone']), 'filled'));
+            if ($lead->isDirty()) {
+                $lead->save();
+                $this->updated++;
+            }
+
+            return;
+        }
+        if (($email && Lead::where('email', $email)->whereIn('status', [LeadStatus::Unsubscribed->value, LeadStatus::Bounced->value])->exists()) || ($email && CreateLead::blockedAddresses($email) !== [])) { // or a deleted bounced lead
             return;
         }
 
@@ -96,6 +116,7 @@ class CreateVesselCall
             'vessel_call_id' => $call->id, 'email' => $email, 'phone' => $contact['phone'] ?? null,
             'name' => $contact['name'] ?? null, 'company' => $contact['company'] ?? $call->company, 'vessel' => $call->vessel,
             'company_imo' => $contact['company_imo'] ?? null, 'address' => $contact['address'] ?? null, 'website' => $contact['website'] ?? null,
+            'country' => $contact['country'] ?? null, 'dept_wise' => (bool) ($contact['dept_wise'] ?? false),
             'department_id' => $departmentId, 'department_label' => $contact['department_label'] ?? null, 'send_choice' => 'both',
         ];
         if ($email === null) {
