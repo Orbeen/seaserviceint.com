@@ -42,10 +42,11 @@ jobs:
 
       # No --delete: files only on the server (.well-known, cgi-bin) stay.
       # No -a: the web root keeps its own permissions and ownership.
+      # Destination "." is the locked web root; this rrsync rejects "/" and "./".
       - name: Upload dist/
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
-        run: rsync -rltz --omit-dir-times -e "ssh -i ~/.ssh/id_deploy" dist/ "root@$SSH_HOST:/"
+        run: rsync -rltz --omit-dir-times -e "ssh -i ~/.ssh/id_deploy" dist/ "root@$SSH_HOST:."
 
       - name: Check the site answers
         run: curl -fsS --retry 3 -o /dev/null https://seaserviceint.com/
