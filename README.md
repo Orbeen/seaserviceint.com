@@ -4,8 +4,8 @@ Website for SeaServe Int., a maritime services company in Chittagong,
 Bangladesh — shipping agency, ship supply, crew change, repair and survey
 support at Bangladeshi ports.
 
-Built with [Astro](https://astro.build) 7 and Tailwind 4. Static output, no
-server runtime, deployed on Netlify.
+Built with [Astro](https://astro.build) 7 and Tailwind 4. Static output, deployed to
+a VPS; `public/submit.php` handles the forms there.
 
 ## Running locally
 
@@ -55,19 +55,17 @@ Two contrast constraints are binding, both measured:
 
 ## Forms
 
-Three Netlify forms: `quick-inquiry` (service page sidebars), `contact`, and
-`service-request`. Each posts to `/thank-you`, carries a hidden honeypot, and
-is named in the markup so Netlify picks it up at deploy.
+Three forms: `quick-inquiry` (service page sidebars), `contact`, and
+`service-request`. Each posts to `public/submit.php`, carries a hidden
+honeypot, and lands on `/thank-you`.
 
-**Forms do not work locally** — Netlify only processes them on a deployed
-site, and form detection must be enabled in the Netlify dashboard *before*
-the deploy that should be scanned.
+**Forms do not send locally** — they need PHP, which `npm run dev` does not run.
 
 Validation is progressive: `required` and `type="email"` give native
 validation with JavaScript off, and JS layers on per-field messages, an error
 summary and `aria-invalid`. Conditional fields (crew, supply, spares) are
 present in the HTML for every service and merely revealed by JS — injecting
-them would hide them from Netlify's parser and break the form without JS.
+them would break the form without JS.
 
 ## Before this site is finished
 
@@ -95,25 +93,14 @@ These are tracked in the spec at
 
 ## Deploying
 
-Netlify builds from `netlify.toml` — no dashboard configuration needed.
-Pushing to `main` redeploys.
+Every push to `main` (including a merged pull request) builds the site and
+uploads `dist/` to the VPS web root: `.github/workflows/deploy.yml`.
 
-After the first deploy:
-
-1. Enable **Forms → form detection** in Netlify, then trigger a fresh deploy
-   so the three forms register.
-2. Set up form notification emails to `operations@seaserviceint.com`.
-3. Check for trailing-slash redirect loops between Astro's
-   `trailingSlash: 'never'` and Netlify's `pretty_urls`:
-   ```bash
-   curl -sIL https://seaserviceint.com/about | grep -E 'HTTP/|location'
-   ```
-   One `200` and no redirect chain is correct.
-
-Note the site domain (`seaserviceint.com`) differs from the company's email
-domain (`seaservint.com`). Both are intentional; `site` in
-`astro.config.mjs` must match whatever host actually serves the site, or
-canonical URLs and the sitemap will point at the wrong place.
+- Needs the repository secrets `SSH_HOST`, `SSH_KEY` and `SSH_KNOWN_HOSTS`.
+- Roll back by reverting the commit on `main`.
+- The upload never deletes. Remove a retired page from the server by hand.
+- Certificates past `validUntil` are dropped at build time, so update the
+  dates and PDFs in `src/data/company.ts` when they are renewed.
 
 ## Contributing
 
@@ -123,6 +110,6 @@ Clone over SSH:
 git clone git@github.com:Orbeen/seaserviceint.com.git
 ```
 
-Pushes to `main` trigger a Netlify deploy. Run `npm run build` before
+Pushes to `main` deploy to the live site. Run `npm run build` before
 pushing — it type-checks, and the build fails on a bad `related` slug in
 `src/data/services.ts` rather than shipping a dead link.

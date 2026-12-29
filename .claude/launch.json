@@ -1,0 +1,26 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mailer",
+      "runtimeExecutable": "php",
+      "runtimeArgs": [
+        "mailer/artisan",
+        "serve",
+        "--port=8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "astro",
+        "preview",
+        "--port",
+        "4321"
+      ],
+      "port": 4321
+    }
+  ]
+}

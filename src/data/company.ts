@@ -14,7 +14,6 @@ export const COMPANY = {
 
   // --- Verified from the live site -------------------------------------
   email: 'operations@seaserviceint.com',
-  emailAlt: 'operations@seaserviceint.com',
   tel: '+880 1617 771507',
   telHref: '+8801617771507',
   fax: '+880 2333 324728',
@@ -53,6 +52,39 @@ export const TRUST = {
   responseMinutes: 30,
   verified: false,
 } as const;
+
+/**
+ * Certificates and memberships, VERIFIED from the PDFs the client sent on
+ * 6 Dec 2026 (files in public/certificates, thumbnails in public/img/certs).
+ *
+ * An entry past `validUntil` is left out at build time, so the site never
+ * claims an expired certificate. When a renewal arrives, replace its PDF and
+ * thumbnail and move the date. ISSA's date is assumed: its last annual
+ * endorsement was 1 Jan 2026.
+ */
+export const CERTIFICATIONS = [
+  {
+    name: 'ISO 9001:2015',
+    issuer: 'Quality Management System, certified by QRO',
+    number: '3050260921103Q',
+    validUntil: '2029-09-20',
+    file: 'iso-9001',
+  },
+  {
+    name: 'ISSA Quality Standard',
+    issuer: 'International Shipsuppliers & Services Association',
+    number: 'JS020',
+    validUntil: '2026-12-31',
+    file: 'issa-quality-standard',
+  },
+  {
+    name: 'IMPA Supplier Member 2026',
+    issuer: 'International Marine Purchasing Association',
+    number: 'IMPA1014526',
+    validUntil: '2026-12-31',
+    file: 'impa-member-2026',
+  },
+] as const;
 
 /**
  * Years in operation, computed at BUILD TIME rather than hardcoded.

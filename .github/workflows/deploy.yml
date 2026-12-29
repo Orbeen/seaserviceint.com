@@ -1,18 +1,16 @@
-name: Deploy to cPanel
+name: Deploy to VPS
 
-# Builds the Astro site and uploads dist/ to the cPanel server over SSH.
-# Required repository secrets (Settings > Secrets and variables > Actions):
-#   SSH_HOST  - server hostname (e.g. claret.herosite.pro)
-#   SSH_USER  - cPanel account username
-#   SSH_PORT  - SSH port (use 22 if unsure)
-#   SSH_KEY   - private key authorized for that account (deploy-only key)
-# Optional repository variable:
-#   DEPLOY_PATH - target folder, default /home/<user>/seaserviceint.com
+# Builds the Astro site and uploads dist/ to the web root on every push to main.
+# Repository secrets: SSH_HOST, SSH_KEY, SSH_KNOWN_HOSTS.
+# The key can only write into the web root (rrsync), so there are no remote commands here.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy
@@ -22,9 +20,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -34,36 +32,27 @@ jobs:
 
       - name: Configure SSH
         env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Back up current site on server
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-        run: |
-          TARGET="${DEPLOY_PATH:-/home/$SSH_USER/seaserviceint.com}"
-          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" \
-            "mkdir -p ~/deploy_backups && tar -czf ~/deploy_backups/site_\$(date +%Y%m%d_%H%M%S).tar.gz -C '$TARGET' . && ls -1t ~/deploy_backups | tail -n +11 | sed 's|^|$HOME/deploy_backups/|' | xargs -r rm -f"
-
-      # No --delete: files on the server that are not in dist/ (.htaccess,
-      # rate-limit files, etc.) are never removed.
+      # No --delete: files only on the server (.well-known, cgi-bin) stay.
+      # No -a: the web root keeps its own permissions and ownership.
+      # Destination "." is the locked web root; this rrsync rejects "/" and "./".
       - name: Upload dist/
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        # Retried: a runner has timed out on port 22 once.
         run: |
-          TARGET="${DEPLOY_PATH:-/home/$SSH_USER/seaserviceint.com}"
-          rsync -rltz --omit-dir-times \
-            -e "ssh -i ~/.ssh/id_deploy -p ${SSH_PORT:-22}" \
-            dist/ "$SSH_USER@$SSH_HOST:$TARGET/"
+          for i in 1 2 3; do
+            rsync -rltz --omit-dir-times -e "ssh -i ~/.ssh/id_deploy -o ConnectTimeout=20" dist/ "root@$SSH_HOST:." && exit 0
+            sleep 20
+          done
+          exit 1
+
+      - name: Check the site answers
+        run: curl -fsS --retry 3 -o /dev/null https://seaserviceint.com/

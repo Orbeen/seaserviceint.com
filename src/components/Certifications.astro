@@ -1,0 +1,49 @@
+---
+import SectionHeading from './SectionHeading.astro';
+import { CERTIFICATIONS } from '../data/company';
+
+// Build time: an expired certificate drops off at the next build (see company.ts).
+const today = new Date().toISOString().slice(0, 10);
+const certs = CERTIFICATIONS.filter((c) => c.validUntil >= today);
+---
+
+{
+  certs.length > 0 && (
+    <section class="bg-pale px-6 py-24" aria-label="Certifications">
+      <div class="container-site flex flex-col gap-11">
+        <SectionHeading
+          eyebrow="Certifications"
+          title="Certified for quality in ship supply and port services"
+          lede="Independently audited quality management, and membership of the two international ship supply associations."
+        />
+        <div class="grid gap-6" style="grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr))">
+          {certs.map((c) => (
+            <a
+              href={`/certificates/${c.file}.pdf`}
+              target="_blank"
+              rel="noopener"
+              class="group flex flex-col gap-4 rounded-[--radius-card] border border-line bg-white p-5 transition hover:border-teal"
+            >
+              <img
+                src={`/img/certs/${c.file}.jpg`}
+                alt={`${c.name} certificate of SeaServ International`}
+                width="640"
+                height="906"
+                loading="lazy"
+                class="h-auto w-full rounded border border-line"
+              />
+              <span class="flex flex-col gap-1">
+                <span class="text-[20px] font-semibold text-navy">{c.name}</span>
+                <span class="text-[15px] text-muted">{c.issuer}</span>
+                <span class="text-[14px] text-muted">Certificate no. {c.number}</span>
+                <span class="mt-1 text-[15px] font-medium text-teal group-hover:underline">
+                  View certificate (PDF)<span class="sr-only">, opens in a new tab</span>
+                </span>
+              </span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
