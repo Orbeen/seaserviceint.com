@@ -1,0 +1,51 @@
+name: Deploy to VPS
+
+# Builds the Astro site and uploads dist/ to the web root on every push to main.
+# Repository secrets: SSH_HOST, SSH_KEY, SSH_KNOWN_HOSTS.
+# The key can only write into the web root (rrsync), so there are no remote commands here.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # No --delete: files only on the server (.well-known, cgi-bin) stay.
+      # No -a: the web root keeps its own permissions and ownership.
+      - name: Upload dist/
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: rsync -rltz --omit-dir-times -e "ssh -i ~/.ssh/id_deploy" dist/ "root@$SSH_HOST:/"
+
+      - name: Check the site answers
+        run: curl -fsS --retry 3 -o /dev/null https://seaserviceint.com/
