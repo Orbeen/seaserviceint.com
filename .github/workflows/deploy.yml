@@ -46,7 +46,13 @@ jobs:
       - name: Upload dist/
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
-        run: rsync -rltz --omit-dir-times -e "ssh -i ~/.ssh/id_deploy" dist/ "root@$SSH_HOST:."
+        # Retried: a runner has timed out on port 22 once.
+        run: |
+          for i in 1 2 3; do
+            rsync -rltz --omit-dir-times -e "ssh -i ~/.ssh/id_deploy -o ConnectTimeout=20" dist/ "root@$SSH_HOST:." && exit 0
+            sleep 20
+          done
+          exit 1
 
       - name: Check the site answers
         run: curl -fsS --retry 3 -o /dev/null https://seaserviceint.com/
